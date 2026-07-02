@@ -40,7 +40,7 @@ lazy.nvim:
   keys = { { "<leader>mh", "<cmd>MH<cr>", desc = "Master Hand" } },
   opts = {
     proactivity = "passive",
-    model = { provider = "auto" },  -- or cloud-ranked `ranked = { ... }`, "none", "ollama", etc
+    model = { provider = "auto" },  -- or "none", "ollama", ranked = { ... }; see Models
     agent = {
       enabled = true,
       adapter = "auto",  -- "pi", "codex", "tmux", "zellij", "terminal"
@@ -208,7 +208,7 @@ The statusline shows `MH n` for cached suggestions and appends `!n` when actions
 
 ### Cloud-ranked local/cloud routing
 
-See [Models](#models) for the routing knobs and a full example.
+See the **Models** section below for the routing knobs and a full example.
 
 ### Account/subscription login (no API key)
 
@@ -290,7 +290,7 @@ require("master-hand").setup({
 | `:MasterHandSuggest` | `:MHSuggest` | Refresh suggestions asynchronously |
 | `:MasterHandModelSuggest` | `:MHModelSuggest` | Alias for `:MHSuggest` |
 | `:MasterHandStatus` | `:MHStatus` | Print cached context summary |
-| `:MasterHandModel [args]` | `:MHModel [args]` | Open interactive model picker (no args); `show` prints config; args change it directly. Tab completion is context-aware |
+| `:MasterHandModel [args]` | `:MHModel [args]` | Open interactive model picker (no args); `show` prints config; args change it directly (see Models) |
 | `:MasterHandAuth [provider] [login\|env:VAR\|key]` | `:MHAuth [provider] [login\|env:VAR\|key]` | Show/set AI provider auth for current Neovim session |
 | `:MasterHandModelStatus` | `:MHModelStatus` | Test configured model connection |
 | `:MasterHandContext` | `:MHContext` | Show cached context snapshot |
@@ -410,9 +410,7 @@ Advanced key/value form:
 
 ```vim
 :MHAuth                         " show auth status for active provider
-:MHAuth codex login             " run account/subscription CLI login in background; browser may open
-:MHAuth claude login
-:MHAuth gemini login
+:MHAuth codex login             " CLI login in background (same for claude, gemini); browser may open
 :MHAuth openai env:OPENAI_API_KEY
 :MHAuth openrouter env:OPENROUTER_API_KEY
 :MHAuth anthropic               " prompt for key with inputsecret()
@@ -494,6 +492,12 @@ Defaults live in `lua/master-hand/config.lua`. Common options:
 require("master-hand").setup({
   proactivity = "passive", -- passive | advisory | proactive | high_initiative
   suggestion_frequency_ms = 5000,
+  observation = { -- what the context snapshot may read; set false to exclude a source
+    buffers = true, -- open buffer list
+    edits = true, -- recent edit locations
+    diagnostics = true, -- diagnostic counts and files
+    git = true, -- git status, changed files, and diff
+  },
   ignore = { ".git/", "node_modules/", "dist/", "build/", ".env", ".env.*" },
   model = {
     provider = "auto", -- none | auto | openai_compatible | openrouter | ollama | anthropic | pi | codex | claude | gemini | cli
@@ -511,6 +515,12 @@ require("master-hand").setup({
     include_related_files = true,
     include_symbols = true,
     include_index = true,
+    index = { -- bounds for the deterministic local repo index
+      max_files = 500,
+      max_file_bytes = 20000,
+      max_todos = 40,
+      max_symbols = 80,
+    },
   },
   commands = {
     allowlist = { "git", "make", "npm", "pnpm", "yarn", "cargo", "go", "pytest", "python", "lua", "nvim" },
@@ -520,8 +530,13 @@ require("master-hand").setup({
   agent = {
     enabled = true, -- handoff only happens after approving a suggestion
     adapter = "auto",
+    executable = nil, -- agent binary; defaults to pi, or codex when adapter says codex
+    target = nil, -- tmux target pane/window; or MASTER_HAND_TMUX_TARGET
     timeout_ms = nil, -- optional kill timeout for dispatched agent processes; nil = unlimited (handoffs are long-running)
-    auto_checktime = true,
+    auto_checktime = true, -- poll :checktime after handoff so external edits reload
+    set_autoread = true, -- enable 'autoread' during the polling window
+    checktime_interval_ms = 2000,
+    checktime_duration_ms = 120000,
   },
   storage = { enabled = true },
   ui = {
