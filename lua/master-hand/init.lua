@@ -145,9 +145,38 @@ function M.statusline()
   return ""
 end
 
-local function ask_with_snapshot(snap, question, id)
+-- Capture a bounded, numbered snippet from the current buffer for {line1, line2}.
+-- Must run before any async step: the user may move the cursor or switch buffers.
+function M.selection_from_range(range)
+  if not range then return nil end
+  local bufnr = vim.api.nvim_get_current_buf()
+  local total = vim.api.nvim_buf_line_count(bufnr)
+  local start_line = math.max(1, math.min(range[1] or 1, total))
+  local end_line = math.max(start_line, math.min(range[2] or start_line, total))
+  local raw = vim.api.nvim_buf_get_lines(bufnr, start_line - 1, end_line, false)
+  local max_bytes = config.get().context.max_file_bytes
+  local numbered, bytes, truncated = {}, 0, false
+  for i, line in ipairs(raw) do
+    bytes = bytes + #line + 1
+    if bytes > max_bytes then
+      truncated = true
+      break
+    end
+    table.insert(numbered, tostring(start_line + i - 1) .. ": " .. line)
+  end
+  return {
+    file = vim.api.nvim_buf_get_name(bufnr),
+    filetype = vim.bo[bufnr].filetype,
+    start_line = start_line,
+    end_line = end_line,
+    truncated = truncated or nil,
+    text = table.concat(numbered, "\n"),
+  }
+end
+
+local function ask_with_snapshot(snap, question, id, selection)
   local prompts = require("master-hand.prompts")
-  local ok, err = pcall(providers.complete_async, prompts.ask(snap, question), { max_tokens = config.get().model.max_tokens }, function(content, model_err)
+  local ok, err = pcall(providers.complete_async, prompts.ask(snap, question, selection), { max_tokens = config.get().model.max_tokens }, function(content, model_err)
     if stop_loading(id) and ui.is_open() then ui.render() end
     if content and content ~= "" then
       local shown, show_err = pcall(ui.show_text, "Master Hand Answer", content)
@@ -162,7 +191,7 @@ local function ask_with_snapshot(snap, question, id)
   end
 end
 
-local function ask_question(question)
+local function ask_question(question, selection)
   question = vim.trim(question or "")
   if question == "" then
     vim.notify("ask cancelled", vim.log.levels.WARN)
@@ -175,11 +204,11 @@ local function ask_question(question)
   local id = start_loading("Asking model...")
   if ui.is_open() then ui.render() end
   if state.data.last_context then
-    ask_with_snapshot(state.data.last_context, question, id)
+    ask_with_snapshot(state.data.last_context, question, id, selection)
     return
   end
   context.snapshot_async({ quick = false }, function(snap)
-    ask_with_snapshot(snap, question, id)
+    ask_with_snapshot(snap, question, id, selection)
   end)
 end
 
@@ -229,15 +258,16 @@ function M.yank_suggestion_prompt(suggestion)
   yank_text(agent.prompt(suggestion), "suggestion yanked")
 end
 
-function M.ask(question)
+function M.ask(question, range)
+  local selection = M.selection_from_range(range)
   question = vim.trim(question or "")
   if question == "" then
     vim.ui.input({ prompt = "Ask Master Hand: " }, function(input)
-      ask_question(input)
+      ask_question(input, selection)
     end)
     return
   end
-  ask_question(question)
+  ask_question(question, selection)
 end
 
 function M.review()
@@ -285,9 +315,30 @@ function M.commit_msg()
   end)
 end
 
-function M.explain()
+function M.explain(range)
   if model_disabled() then return end
   local bufnr = vim.api.nvim_get_current_buf()
+  if range then
+    -- Range form explains the selected code; diagnostics inside it are optional extras.
+    local selection = M.selection_from_range(range)
+    local diag
+    for _, d in ipairs(vim.diagnostic.get(bufnr)) do
+      local lnum1 = (d.lnum or 0) + 1
+      if lnum1 >= selection.start_line and lnum1 <= selection.end_line then
+        diag = d
+        break
+      end
+    end
+    local meta = {
+      file = selection.file,
+      filetype = selection.filetype,
+      start_line = selection.start_line,
+      end_line = selection.end_line,
+    }
+    local prompts = require("master-hand.prompts")
+    show_model_text("Master Hand Explain", prompts.explain(diag, selection.text, meta), "Explaining selection...", "Master Hand explain")
+    return
+  end
   local cursor_line0 = vim.api.nvim_win_get_cursor(0)[1] - 1
   local diagnostics = vim.diagnostic.get(bufnr, { lnum = cursor_line0 })
   if #diagnostics == 0 then diagnostics = vim.diagnostic.get(bufnr) end

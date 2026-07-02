@@ -909,4 +909,36 @@ agent.stop_all()
 assert_eq(killed, {}, "processes that exit on their own leave the tracking table")
 vim.system = original_system
 
+-- Visual-range ask/explain: selection capture and prompt payloads.
+local prompts = require("master-hand.prompts")
+local sel_buf = vim.api.nvim_create_buf(false, true)
+vim.api.nvim_buf_set_lines(sel_buf, 0, -1, false, { "line one", "line two", "line three" })
+vim.api.nvim_set_current_buf(sel_buf)
+local mh_init = require("master-hand")
+assert_eq(mh_init.selection_from_range(nil), nil, "no range means no selection")
+local sel = mh_init.selection_from_range({ 2, 3 })
+assert_eq(sel.start_line, 2, "selection start line")
+assert_eq(sel.end_line, 3, "selection end line")
+assert(sel.text:match("^2: line two\n3: line three$"), "selection text is numbered buffer lines")
+local clamped = mh_init.selection_from_range({ 0, 99 })
+assert_eq(clamped.start_line, 1, "selection clamps start to buffer top")
+assert_eq(clamped.end_line, 3, "selection clamps end to buffer bottom")
+local original_context_cfg = config.get().context.max_file_bytes
+config.get().context.max_file_bytes = 12
+local truncated = mh_init.selection_from_range({ 1, 3 })
+assert_eq(truncated.truncated, true, "selection respects context.max_file_bytes")
+config.get().context.max_file_bytes = original_context_cfg
+
+local ask_msgs = prompts.ask({ root = "/repo" }, "what does this do?", { file = "a.lua", start_line = 2, end_line = 3, text = "2: x" })
+local ask_payload = vim.json.decode(ask_msgs[2].content)
+assert_eq(ask_payload.selection.file, "a.lua", "ask prompt carries the selection")
+local ask_no_sel = vim.json.decode(prompts.ask({ root = "/repo" }, "q")[2].content)
+assert_eq(ask_no_sel.selection, nil, "ask prompt omits selection when absent")
+
+local explain_diag = prompts.explain({ message = "boom" }, "1: x", { file = "a.lua" })
+assert(explain_diag[1].content:match("diagnostic"), "explain prompt targets diagnostic when present")
+local explain_code = prompts.explain(nil, "1: x", { file = "a.lua" })
+assert(explain_code[1].content:match("code snippet"), "explain prompt targets snippet without diagnostic")
+assert_eq(vim.json.decode(explain_code[2].content).snippet, "1: x", "explain prompt carries snippet")
+
 print("master-hand tests ok")

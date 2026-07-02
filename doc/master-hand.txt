@@ -1,0 +1,324 @@
+*master-hand.txt*  Models as helpers, not autopilot.
+
+Author:  Artemis <https://github.com/artie-mortus/Master-Hand>
+License: same as the repository
+
+==============================================================================
+CONTENTS                                                *master-hand-contents*
+
+  1. Introduction ................................. |master-hand-introduction|
+  2. Requirements ................................. |master-hand-requirements|
+  3. Setup ........................................ |master-hand-setup|
+  4. Commands ..................................... |master-hand-commands|
+  5. Sidebar ...................................... |master-hand-sidebar|
+  6. Mappings ..................................... |master-hand-mappings|
+  7. Goals ........................................ |master-hand-goals|
+  8. Models ....................................... |master-hand-models|
+  9. Agent handoff ................................ |master-hand-agent|
+ 10. Safety model ................................. |master-hand-safety|
+ 11. Configuration ................................ |master-hand-configuration|
+
+==============================================================================
+1. INTRODUCTION                                     *master-hand-introduction*
+
+Master Hand is not an autonomous coding agent. It is a helper layer you open
+when you want a second set of eyes: give it a goal, let local context and
+optional models suggest next steps, then choose what to do.
+
+Local heuristics always run first. Model calls are optional and read-only.
+Diffs, commands, and agent handoffs always require explicit approval.
+
+==============================================================================
+2. REQUIREMENTS                                     *master-hand-requirements*
+
+- Neovim 0.10+
+- `git` for status/diff context
+
+Optional tools:
+- `rg` (ripgrep) for repo search
+- tree-sitter parsers for symbol context
+- `curl` for remote model providers
+- `ollama` for local models with `provider = "auto"` or `"ollama"`
+- Login-backed CLIs (`pi`, `codex`, `claude`, `gemini`) for account login
+- `pi`, `codex`, `tmux`, or `zellij` for external agent handoff
+
+Run `:checkhealth master-hand` to verify tools, auth, and storage.
+
+==============================================================================
+3. SETUP                                                   *master-hand-setup*
+
+Minimal (lazy.nvim): >lua
+  { "artie-mortus/Master-Hand", name = "master-hand",
+    cmd = { "MH", "MasterHand", "MHSuggest", "MHPlan", "MHSend" },
+    opts = {} }
+<
+Then run `:MH` to open the sidebar. Default proactivity is "passive":
+suggestions only refresh when you ask. See |master-hand-configuration|.
+
+==============================================================================
+4. COMMANDS                                             *master-hand-commands*
+
+Every `:MasterHand*` command has a short `:MH*` alias.
+
+                                                          *:MasterHand* *:MH*
+:MasterHand             Open sidebar; async-load suggestions if empty.
+                        Repeat while open to jump into the sidebar.
+
+                                                *:MasterHandClose* *:MHClose*
+:MasterHandClose        Close sidebar.
+
+                                              *:MasterHandToggle* *:MHToggle*
+:MasterHandToggle       Toggle sidebar.
+
+                                                    *:MasterHandAsk* *:MHAsk*
+:[range]MasterHandAsk [question]
+                        Ask one repo-aware question using cached or
+                        async-built context. Without [question], prompts for
+                        input. With a [range] (for example a visual
+                        selection), the selected lines are captured and the
+                        answer focuses on them: >vim
+                          :'<,'>MHAsk why does this loop allocate?
+<
+                                              *:MasterHandReview* *:MHReview*
+:MasterHandReview       Review uncommitted changes. Read-only; nothing is
+                        applied.
+
+                                        *:MasterHandCommitMsg* *:MHCommitMsg*
+:MasterHandCommitMsg    Draft and yank a commit message from the staged diff,
+                        falling back to the working-tree diff.
+
+                                            *:MasterHandExplain* *:MHExplain*
+:[range]MasterHandExplain
+                        Without a range: explain the diagnostic under the
+                        cursor (or the first diagnostic in the buffer). With
+                        a [range]: explain the selected code, including the
+                        first diagnostic inside the selection when present: >vim
+                          :'<,'>MHExplain
+<
+                                                  *:MasterHandPick* *:MHPick*
+:MasterHandPick         Pick and act on suggestions without opening the
+                        sidebar.
+
+                                                  *:MasterHandGoal* *:MHGoal*
+:MasterHandGoal {goal}  Set the long-term direction.
+
+                                       *:MasterHandNext* *:MHNext* *:MHShort*
+:MasterHandNext [goal]  Pin the short-term next step. Run with no arguments
+                        to return the next step to inference.
+
+                                                  *:MasterHandPlan* *:MHPlan*
+:MasterHandPlan         Generate plan-style suggestions.
+
+                                            *:MasterHandSuggest* *:MHSuggest*
+:MasterHandSuggest      Refresh suggestions asynchronously.
+                        `:MasterHandModelSuggest` / `:MHModelSuggest` is an
+                        alias.
+
+                                              *:MasterHandStatus* *:MHStatus*
+:MasterHandStatus       Print cached context summary.
+
+                                                *:MasterHandModel* *:MHModel*
+:MasterHandModel [args] No arguments: open the interactive model picker.
+                        `show` prints the active config. Other arguments
+                        change the model directly; see |master-hand-models|.
+
+                                                  *:MasterHandAuth* *:MHAuth*
+:MasterHandAuth [provider] [login|env:VAR|key]
+                        Show or set AI provider auth for the current Neovim
+                        session. `login` runs the provider CLI login in the
+                        background. `clear` unsets the session key.
+
+                                      *:MasterHandModelStatus* *:MHModelStatus*
+:MasterHandModelStatus  Test the configured model connection.
+
+                                            *:MasterHandContext* *:MHContext*
+:MasterHandContext      Show the cached context snapshot.
+
+                                                *:MasterHandIndex* *:MHIndex*
+:MasterHandIndex        Show the cached deterministic repo index.
+
+                                                  *:MasterHandTodo* *:MHTodo*
+:MasterHandTodo         Send TODO/FIXME/HACK/XXX matches to quickfix.
+
+                                            *:MasterHandChanged* *:MHChanged*
+:MasterHandChanged      Send git changed files to quickfix.
+
+                                                  *:MasterHandTest* *:MHTest*
+:MasterHandTest         Infer a test command for the repo and queue it for
+                        approval. Nothing runs until `:MHApprove`.
+
+                                            *:MasterHandHistory* *:MHHistory*
+:MasterHandHistory      Show feedback and recent edit history.
+
+                                                *:MasterHandReset* *:MHReset*
+:MasterHandReset [goals|suggestions|all]
+                        Reset saved goals, suggestions, or all local Master
+                        Hand state for this project.
+
+                                                  *:MasterHandDiff* *:MHDiff*
+:MasterHandDiff [request]
+                        Ask the model for a proposed unified diff and queue
+                        it for approval. Diffs must pass `git apply --check`.
+
+                                            *:MasterHandApprove* *:MHApprove*
+:MasterHandApprove [id] Approve a pending action.
+
+                                              *:MasterHandReject* *:MHReject*
+:MasterHandReject [id]  Reject a pending action.
+
+                                                    *:MasterHandRun* *:MHRun*
+:MasterHandRun {argv...}
+                        Queue a command for approval. Commands are argv
+                        lists; shell strings and dangerous commands are
+                        rejected.
+
+                                            *:MasterHandPending* *:MHPending*
+:MasterHandPending      Show pending actions.
+
+                              *:MasterHandApproveSuggestion* *:MHSend*
+:MasterHandApproveSuggestion [n]
+                        Send approved suggestion [n] to the configured
+                        external agent.
+
+                                                  *:MasterHandSync* *:MHSync*
+:MasterHandSync         Refresh buffers after external edits.
+
+                                              *:MasterHandSearch* *:MHSearch*
+:MasterHandSearch {query}
+                        Search the repo with ripgrep.
+
+==============================================================================
+5. SIDEBAR                                               *master-hand-sidebar*
+
+Keys inside the sidebar:
+
+  a     Accept and send selected suggestion to the external agent
+  d     Dismiss suggestion
+  p     Postpone suggestion
+  K     Preview suggestion in a floating window
+  v     View details
+  y     Yank selected suggestion prompt
+  o     Open first referenced file
+  u     Undo last dismissed suggestion
+  r     Refresh suggestions
+  1-9   Jump to suggestion number
+  ?     Toggle expanded help
+  q     Close sidebar
+
+Statusline integration: >lua
+  vim.o.statusline = "%f %{v:lua.require'master-hand'.statusline()}"
+<
+Shows `MH n` for cached suggestions and `!n` for pending approvals.
+
+==============================================================================
+6. MAPPINGS                                             *master-hand-mappings*
+
+No default keymaps are installed. Bind the provided <Plug> mappings: >lua
+  vim.keymap.set("n", "<leader>mh", "<Plug>(MasterHandToggle)")
+  vim.keymap.set("n", "<leader>ms", "<Plug>(MasterHandSuggest)")
+  vim.keymap.set("n", "<leader>mp", "<Plug>(MasterHandPlan)")
+  vim.keymap.set("n", "<leader>ma", "<Plug>(MasterHandAsk)")
+  vim.keymap.set("n", "<leader>mm", "<Plug>(MasterHandPick)")
+  vim.keymap.set("n", "<leader>mr", "<Plug>(MasterHandReview)")
+  vim.keymap.set("n", "<leader>mt", "<Plug>(MasterHandTodo)")
+<
+<Plug>(MasterHandAsk) and <Plug>(MasterHandExplain) also work in visual mode
+and pass the selection to the command: >lua
+  vim.keymap.set("x", "<leader>ma", "<Plug>(MasterHandAsk)")
+  vim.keymap.set("x", "<leader>me", "<Plug>(MasterHandExplain)")
+<
+==============================================================================
+7. GOALS                                                   *master-hand-goals*
+
+Two levels of steering:
+
+- Direction (long-term): broad user/project intent, set by |:MasterHandGoal|.
+- Next step (short-term): immediate task, inferred from repo state or pinned
+  with |:MasterHandNext|.
+
+Changing either goal clears stale suggestions; the next refresh regenerates
+suggestions steered by the new goals.
+
+==============================================================================
+8. MODELS                                                 *master-hand-models*
+
+Providers: `none`, `auto`, `ollama` (local or cloud endpoint),
+`openai_compatible`, `openrouter`, `anthropic`, `pi`, `codex`, `claude`,
+`gemini`, or a custom `cli` argv template.
+
+With `provider = "auto"` Master Hand uses local Ollama when available,
+preferring coder/code/Qwen models, and degrades to local heuristics when no
+model is reachable.
+
+Runtime switching examples: >vim
+  :MHModel                     " interactive picker
+  :MHModel show                " print current config
+  :MHModel none                " disable model calls
+  :MHModel ollama qwen3-coder:latest
+  :MHModel codex               " logged-in subscription CLI
+  :MHModel openrouter anthropic/claude-3.5-sonnet
+<
+`:MHModel` and `:MHAuth` change the current session only; put persistent
+defaults in `setup()`. Ranked local/cloud routing is configured with
+`model.selection`, `model.cloud_policy`, `model.ranking_model`, and
+`model.ranked`; see the README for the full routing reference.
+
+==============================================================================
+9. AGENT HANDOFF                                           *master-hand-agent*
+
+Accepting a suggestion sends it to an external agent (enabled by default;
+set `agent.enabled = false` for feedback-only mode).
+
+Adapters: `auto`, `pi`, `codex`, `tmux`, `zellij`, `terminal`, or a custom
+argv `command` template with `$`/`{prompt}`, `{root}`, `{prompt_q}`,
+`{root_q}` placeholders. Templates must be argv tables; shell strings are
+rejected.
+
+After handoff, Master Hand polls `:checktime` for a short window so external
+edits reload. Use |:MasterHandSync| to refresh manually.
+
+==============================================================================
+10. SAFETY MODEL                                          *master-hand-safety*
+
+- No automatic edits or command execution; everything gated on approval.
+- Diffs must pass `git apply --check` before approval and before apply.
+- Commands use argv arrays, never shell strings; dangerous commands and
+  shell metacharacters are blocked.
+- Model request bodies and auth headers travel over stdin, never argv.
+- Pending diffs live in memory, not on disk.
+- Model/provider failures degrade to local heuristic suggestions.
+
+==============================================================================
+11. CONFIGURATION                                  *master-hand-configuration*
+
+Defaults live in `lua/master-hand/config.lua`. Common options: >lua
+  require("master-hand").setup({
+    proactivity = "passive",  -- passive | advisory | proactive | high_initiative
+    suggestion_frequency_ms = 5000,
+    observation = { buffers = true, edits = true, diagnostics = true, git = true },
+    ignore = { ".git/", "node_modules/", "dist/", "build/", ".env", ".env.*" },
+    model = { provider = "auto", timeout_ms = 60000, temperature = 0.2, max_tokens = 1200 },
+    context = {
+      max_files = 80, max_diff_bytes = 24000, max_file_bytes = 12000,
+      max_search_results = 40, include_related_files = true,
+      include_symbols = true, include_index = true,
+    },
+    commands = {
+      allowlist = { "git", "make", "npm", "pnpm", "yarn", "cargo", "go", "pytest", "python", "lua", "nvim" },
+      blocklist = { "rm", "sudo", "git reset", "git clean" },
+      timeout_ms = 10000,
+    },
+    agent = { enabled = true, adapter = "auto" },
+    storage = { enabled = true },
+    ui = { width = 46, max_width_ratio = 0.45, side = "right", focus = false },
+  })
+<
+List-valued options (`ignore`, `commands.allowlist`, `commands.blocklist`,
+`model.ranked`) replace defaults rather than merging.
+
+State persists per project under `stdpath("state") .. "/master-hand/"`.
+
+See the README for the complete configuration reference, provider recipes,
+and sidebar highlight groups.
+
+vim:tw=78:ts=8:noet:ft=help:norl:

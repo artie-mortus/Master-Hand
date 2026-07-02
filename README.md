@@ -9,6 +9,10 @@
   Ask for context-aware suggestions, review the help, then approve what should happen.
 </p>
 
+<p align="center">
+  <a href="https://github.com/artie-mortus/Master-Hand/actions/workflows/ci.yml"><img src="https://github.com/artie-mortus/Master-Hand/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+</p>
+
 > [!WARNING]
 > Experimental plugin. Vibe-coded, lightly reviewed, and not yet hardened. Keep backups and review every approved action.
 
@@ -88,7 +92,13 @@ vim.keymap.set("n", "<leader>ma", "<Plug>(MasterHandAsk)")
 vim.keymap.set("n", "<leader>mm", "<Plug>(MasterHandPick)")
 vim.keymap.set("n", "<leader>mr", "<Plug>(MasterHandReview)")
 vim.keymap.set("n", "<leader>mt", "<Plug>(MasterHandTodo)")
+
+-- visual mode: ask/explain about the selection
+vim.keymap.set("x", "<leader>ma", "<Plug>(MasterHandAsk)")
+vim.keymap.set("x", "<leader>me", "<Plug>(MasterHandExplain)")
 ```
+
+Vim help is available after install: `:help master-hand`.
 
 ---
 
@@ -101,6 +111,8 @@ vim.keymap.set("n", "<leader>mt", "<Plug>(MasterHandTodo)")
 :MHSuggest                  " refresh suggestions
 :MHPlan                     " ask for plan-style suggestions
 :MHAsk How does auth work?  " ask one repo-aware question
+:'<,'>MHAsk What is this?   " ask about visually selected lines
+:'<,'>MHExplain             " explain visually selected code
 :MHReview                   " review uncommitted changes
 :MHCommitMsg                " draft and yank a commit message
 :MHTodo                     " send TODO/FIXME/HACK/XXX matches to quickfix
@@ -279,10 +291,10 @@ require("master-hand").setup({
 | `:MasterHand` | `:MH` | Open sidebar; async-load suggestions if empty |
 | `:MasterHandClose` | `:MHClose` | Close sidebar |
 | `:MasterHandToggle` | `:MHToggle` | Toggle sidebar |
-| `:MasterHandAsk [question]` | `:MHAsk [question]` | Ask one repo-aware question using cached or async-built context |
+| `:[range]MasterHandAsk [question]` | `:MHAsk [question]` | Ask one repo-aware question using cached or async-built context; with a visual selection or range, the answer focuses on the selected lines |
 | `:MasterHandReview` | `:MHReview` | Review uncommitted changes without applying anything |
 | `:MasterHandCommitMsg` | `:MHCommitMsg` | Draft and yank a commit message from staged or working-tree diff |
-| `:MasterHandExplain` | `:MHExplain` | Explain the diagnostic under cursor or first diagnostic in the buffer |
+| `:[range]MasterHandExplain` | `:MHExplain` | Explain the diagnostic under cursor or first diagnostic in the buffer; with a visual selection or range, explain the selected code instead |
 | `:MasterHandPick` | `:MHPick` | Pick and act on suggestions without opening the sidebar |
 | `:MasterHandGoal <goal>` | `:MHGoal <goal>` | Set long-term direction |
 | `:MasterHandNext [goal]` | `:MHNext [goal]`, `:MHShort [goal]` | Set short-term next step; omit args to return to inference |

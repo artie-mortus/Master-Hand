@@ -23,10 +23,10 @@ local commands = {
   MasterHand = { fn = function() mh.open() end, opts = {}, aliases = { "MH" } },
   MasterHandClose = { fn = function() mh.close() end, opts = {}, aliases = { "MHClose" } },
   MasterHandToggle = { fn = function() mh.toggle() end, opts = {}, aliases = { "MHToggle" } },
-  MasterHandAsk = { fn = function(opts) mh.ask(opts.args) end, opts = { nargs = "*" }, aliases = { "MHAsk" } },
+  MasterHandAsk = { fn = function(opts) mh.ask(opts.args, opts.range > 0 and { opts.line1, opts.line2 } or nil) end, opts = { nargs = "*", range = true }, aliases = { "MHAsk" } },
   MasterHandReview = { fn = function() mh.review() end, opts = {}, aliases = { "MHReview" } },
   MasterHandCommitMsg = { fn = function() mh.commit_msg() end, opts = {}, aliases = { "MHCommitMsg" } },
-  MasterHandExplain = { fn = function() mh.explain() end, opts = {}, aliases = { "MHExplain" } },
+  MasterHandExplain = { fn = function(opts) mh.explain(opts.range > 0 and { opts.line1, opts.line2 } or nil) end, opts = { range = true }, aliases = { "MHExplain" } },
   MasterHandPick = { fn = function() mh.pick() end, opts = {}, aliases = { "MHPick" } },
   MasterHandGoal = { fn = function(opts) mh.set_goal(opts.args) end, opts = { nargs = "+" }, aliases = { "MHGoal" } },
   MasterHandNext = { fn = function(opts) mh.set_next(opts.args) end, opts = { nargs = "*" }, aliases = { "MHNext", "MHShort" } },
@@ -77,3 +77,7 @@ for _, map in ipairs(plug_maps) do
     require("master-hand")[method]()
   end, { silent = true })
 end
+
+-- Visual-mode maps carry the selection range into the command.
+vim.keymap.set("x", "<Plug>(MasterHandAsk)", ":MasterHandAsk<CR>", { silent = true })
+vim.keymap.set("x", "<Plug>(MasterHandExplain)", ":MasterHandExplain<CR>", { silent = true })

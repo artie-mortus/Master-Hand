@@ -45,10 +45,10 @@ function M.suggestions(snap, mode, local_suggestions)
   }
 end
 
-function M.ask(snap, question)
+function M.ask(snap, question, selection)
   return {
-    { role = "system", content = "You are Master Hand, a read-only repo assistant inside Neovim. Answer concisely using the provided bounded repository context. Cite files by repo-relative path when relevant. Do not propose diffs or commands unless the user explicitly asks for them. Never claim you edited files or ran commands." },
-    { role = "user", content = vim.json.encode({ question = question, context = ask_context(snap) }) },
+    { role = "system", content = "You are Master Hand, a read-only repo assistant inside Neovim. Answer concisely using the provided bounded repository context. When a code selection is included, focus the answer on it. Cite files by repo-relative path when relevant. Do not propose diffs or commands unless the user explicitly asks for them. Never claim you edited files or ran commands." },
+    { role = "user", content = vim.json.encode({ question = question, selection = selection, context = ask_context(snap) }) },
   }
 end
 
@@ -67,8 +67,14 @@ function M.commit_message(diff_text, staged)
 end
 
 function M.explain(diag, snippet, meta)
+  local system
+  if diag then
+    system = "Explain this diagnostic concisely: what it means, likely cause, how to fix. Read-only; do not claim to have edited anything."
+  else
+    system = "Explain this code snippet concisely: what it does, anything surprising, and likely pitfalls. Read-only; do not claim to have edited anything."
+  end
   return {
-    { role = "system", content = "Explain this diagnostic concisely: what it means, likely cause, how to fix. Read-only; do not claim to have edited anything." },
+    { role = "system", content = system },
     { role = "user", content = vim.json.encode({ diagnostic = diag, snippet = snippet, meta = meta }) },
   }
 end
