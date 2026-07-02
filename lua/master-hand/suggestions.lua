@@ -16,9 +16,38 @@ local function item(id, title, reason, files, confidence, next_action, action_ty
   return schema.suggestion(extra)
 end
 
+-- Pure snapshot predicates shared by the heuristics below. No process/fs/network.
+local code_ext = { lua=true, js=true, jsx=true, ts=true, tsx=true, py=true, rb=true, go=true, rs=true, c=true, h=true, cpp=true, hpp=true, cc=true, java=true, kt=true, swift=true, php=true, sh=true, bash=true, vim=true }
+
+-- Mirror the index.lua test-path matcher so "has tests" here matches repo_index.tests.
+local function looks_like_test(file) return file:match("^tests?/") or file:match("/tests?/") or file:match("[_%.%-]test%.") or file:match("[_%.%-]spec%.") end
+local function is_code_file(file) return code_ext[(file:match("%.([%w_%-]+)$") or ""):lower()] == true end
+
+-- Porcelain v1 unmerged states: any side is U, plus AA (both added) and DD (both deleted).
+local function conflicted_files(snap)
+  local files = {}
+  for _, c in ipairs(snap.changed or {}) do
+    local st = c.status or ""
+    if st:find("U", 1, true) or st == "AA" or st == "DD" then table.insert(files, c.file) end
+  end
+  return files
+end
+
+local function has_conflict_markers(diff)
+  return diff ~= nil and diff ~= "" and (diff:find("<<<<<<<", 1, true) ~= nil or diff:find(">>>>>>>", 1, true) ~= nil)
+end
+
+local function repo_has_tests(snap)
+  if #(((snap.repo_index or {}).tests) or {}) > 0 then return true end
+  for _, f in ipairs(snap.repo_files or {}) do if looks_like_test(f) then return true end end
+  return false
+end
+
 -- Cheap local suggestions. These must work even when no model is configured.
 local function heuristic(snap)
   local out = {}
+  local conflicts = conflicted_files(snap)
+  if #conflicts > 0 or has_conflict_markers(snap.diff) then table.insert(out, item("merge-conflict", "Resolve merge conflicts first", "Repository is mid-merge: " .. (#conflicts > 0 and (#conflicts .. " unmerged file(s) in git status") or "conflict markers present in the diff") .. "; other work will build on a broken tree.", #conflicts > 0 and conflicts or snap.changed_files, 0.9, "Resolve the conflict markers, then git add the files and finish the merge before anything else.", "advice")) end
   if snap.short_term_goal and snap.short_term_goal ~= "" then table.insert(out, item("goal-plan", "Use steered next step", "Next step (short-term) is " .. (snap.short_term_goal_source or "inferred") .. "; direction (long-term) is " .. (snap.long_term_goal or "unspecified") .. ".", snap.changed_files, 0.82, "Review related search hits for: " .. table.concat({ snap.short_term_goal, snap.long_term_goal or "" }, " "), "advice")) end
   if snap.related and #snap.related > 0 then
     local files, seen = {}, {}
@@ -28,9 +57,36 @@ local function heuristic(snap)
   if snap.diagnostics.errors > 0 then table.insert(out, item("diagnostics-errors", "Resolve current diagnostics before broad changes", "Errors can hide regressions from recent edits.", snap.open_buffers, 0.88, "Open diagnostics list and fix highest-severity errors first.", "advice")) end
   if #snap.changed_files > 0 then table.insert(out, item("review-git-diff", "Review coordinated changes", "Git diff has modified files; tests/docs/config may need sync.", snap.changed_files, 0.76, "Inspect git diff and list related files that may need changes.", "advice")) end
   if #snap.recent_edits > 0 and #snap.changed_files == 0 then table.insert(out, item("save-or-check-edits", "Recent buffer edits not reflected in git diff", "Unsaved buffers may make repository context stale.", { snap.recent_edits[1].file }, 0.7, "Save buffers or refresh suggestions after editing.", "advice")) end
+
+  local diff_bytes = #(snap.diff or "")
+  local max_diff = (config.get().context or {}).max_diff_bytes or 24000
+  if diff_bytes >= math.floor(max_diff * 0.9) or #snap.changed_files >= 12 then table.insert(out, item("oversized-diff", "Commit in reviewable slices", string.format("Uncommitted change is large: %d files, ~%d diff bytes; big diffs are hard to review and revert.", #snap.changed_files, diff_bytes), snap.changed_files, 0.6, "Stage and commit related changes as smaller, self-contained commits.", "advice")) end
+
+  if repo_has_tests(snap) then
+    local changed_source, changed_has_test = {}, false
+    for _, f in ipairs(snap.changed_files or {}) do
+      if looks_like_test(f) then changed_has_test = true
+      elseif is_code_file(f) then table.insert(changed_source, f) end
+    end
+    if #changed_source > 0 and not changed_has_test then table.insert(out, item("tests-not-updated", "Update tests with this change", "Source files changed but no test files, while the repo has a test suite.", changed_source, 0.62, "Add or update tests covering the changed source before you commit.", "advice")) end
+  end
+
+  if snap.diagnostics and snap.diagnostics.files then
+    local changed_set = {}
+    for _, f in ipairs(snap.changed_files or {}) do changed_set[f] = true end
+    local worst_file, worst_warnings = nil, 0
+    for file, counts in pairs(snap.diagnostics.files) do
+      local warnings = counts.warnings or 0
+      -- Deterministic tie-break (warnings desc, then path asc); pairs() order is undefined.
+      if changed_set[file] and (warnings > worst_warnings or (warnings == worst_warnings and worst_file and file < worst_file)) then worst_file, worst_warnings = file, warnings end
+    end
+    if worst_file and worst_warnings >= 3 then table.insert(out, item("diagnostics-hotspot", "Clear warnings in the changed file", string.format("%s carries %d warnings and is part of the current change.", worst_file, worst_warnings), { worst_file }, 0.6, "Address the concentrated warnings in this file before broadening the change.", "advice")) end
+  end
+
   if #out == 0 then table.insert(out, item("no-obstacle", "No immediate obstacle detected", "No visible git changes or diagnostics.", snap.open_buffers, 0.55, "Keep typing for inferred goal updates or override with :MasterHandGoal.", "advice")) end
   return out
 end
+M.local_suggestions = heuristic
 
 local function add_candidate(candidates, seen, file)
   if not file or file == "" or seen[file] or path.is_ignored(file, config.get().ignore) then return end

@@ -952,4 +952,57 @@ local explain_code = prompts.explain(nil, "1: x", { file = "a.lua" })
 assert(explain_code[1].content:match("code snippet"), "explain prompt targets snippet without diagnostic")
 assert_eq(vim.json.decode(explain_code[2].content).snippet, "1: x", "explain prompt carries snippet")
 
+-- Local heuristic rules: pure functions of a synthetic snapshot table.
+local suggestions = require("master-hand.suggestions")
+config.setup({ storage = { enabled = false } })
+local function base_snap(over)
+  local snap = {
+    short_term_goal = "", short_term_goal_source = "inferred", long_term_goal = "",
+    related = {}, open_buffers = {}, recent_edits = {},
+    diagnostics = { errors = 0, warnings = 0, info = 0, hints = 0, files = {} },
+    changed_files = {}, changed = {}, diff = "", repo_files = {}, repo_index = {},
+  }
+  for k, v in pairs(over or {}) do snap[k] = v end
+  return snap
+end
+local function find_sug(list, id)
+  for _, s in ipairs(list) do if s.id == id then return s end end
+  return nil
+end
+local function has_sug(list, id) return find_sug(list, id) ~= nil end
+
+assert_eq(type(suggestions.local_suggestions), "function", "suggestions exposes local_suggestions entry point")
+
+-- merge-conflict: unmerged git status, or conflict markers in the diff.
+local conflict_status = suggestions.local_suggestions(base_snap({ changed = { { status = "UU", file = "a.lua" } }, changed_files = { "a.lua" } }))
+assert(has_sug(conflict_status, "merge-conflict"), "merge-conflict fires on unmerged (UU) git status")
+assert_eq(find_sug(conflict_status, "merge-conflict").confidence, 0.9, "merge-conflict is high confidence")
+assert(has_sug(suggestions.local_suggestions(base_snap({ changed = { { status = "AA", file = "a.lua" } }, changed_files = { "a.lua" } })), "merge-conflict"), "merge-conflict fires on both-added (AA)")
+assert(has_sug(suggestions.local_suggestions(base_snap({ diff = "@@\n<<<<<<< HEAD\nx\n=======\ny\n>>>>>>> other\n", changed_files = { "a.lua" } })), "merge-conflict"), "merge-conflict fires on diff conflict markers")
+assert(not has_sug(suggestions.local_suggestions(base_snap({ changed = { { status = " M", file = "a.lua" } }, changed_files = { "a.lua" }, diff = "@@\n+clean line" })), "merge-conflict"), "merge-conflict does not fire on a clean modified file")
+
+-- oversized-diff: near the max_diff_bytes bound, or many changed files.
+local big_diff = string.rep("+x\n", 8000) -- ~24000 bytes, over 90% of the 24000 default
+assert(has_sug(suggestions.local_suggestions(base_snap({ diff = big_diff, changed_files = { "a.lua" } })), "oversized-diff"), "oversized-diff fires on a large diff")
+local many_files = {}
+for i = 1, 12 do many_files[i] = "f" .. i .. ".lua" end
+assert(has_sug(suggestions.local_suggestions(base_snap({ changed_files = many_files })), "oversized-diff"), "oversized-diff fires on many changed files")
+assert(not has_sug(suggestions.local_suggestions(base_snap({ diff = "@@\n+small", changed_files = { "a.lua", "b.lua" } })), "oversized-diff"), "oversized-diff stays quiet on a small change")
+
+-- tests-not-updated: source changed, no test touched, but repo has a test suite.
+local needs_tests = suggestions.local_suggestions(base_snap({ changed_files = { "lua/foo.lua" }, repo_index = { tests = { "tests/run.lua" } } }))
+assert(has_sug(needs_tests, "tests-not-updated"), "tests-not-updated fires when source changes and repo has tests")
+assert_eq(find_sug(needs_tests, "tests-not-updated").files, { "lua/foo.lua" }, "tests-not-updated lists the changed source files")
+assert(not has_sug(suggestions.local_suggestions(base_snap({ changed_files = { "lua/foo.lua" }, repo_index = { tests = {} }, repo_files = { "lua/foo.lua", "README.md" } })), "tests-not-updated"), "tests-not-updated guarded off when repo has no tests")
+assert(not has_sug(suggestions.local_suggestions(base_snap({ changed_files = { "lua/foo.lua", "tests/foo_spec.lua" }, repo_index = { tests = { "tests/run.lua" } } })), "tests-not-updated"), "tests-not-updated does not fire when a test file is among the changes")
+assert(has_sug(suggestions.local_suggestions(base_snap({ changed_files = { "src/x.py" }, repo_files = { "tests/test_x.py" } })), "tests-not-updated"), "tests-not-updated detects repo tests from repo_files")
+assert(not has_sug(suggestions.local_suggestions(base_snap({ changed_files = { "README.md" }, repo_index = { tests = { "tests/run.lua" } } })), "tests-not-updated"), "tests-not-updated ignores non-code changes like docs")
+
+-- diagnostics-hotspot: warnings concentrated in a changed file.
+local hotspot = suggestions.local_suggestions(base_snap({ changed_files = { "a.lua" }, diagnostics = { errors = 0, warnings = 4, info = 0, hints = 0, files = { ["a.lua"] = { warnings = 4 } } } }))
+assert(has_sug(hotspot, "diagnostics-hotspot"), "diagnostics-hotspot fires on a changed file with many warnings")
+assert_eq(find_sug(hotspot, "diagnostics-hotspot").files, { "a.lua" }, "diagnostics-hotspot points at the noisy file")
+assert(not has_sug(suggestions.local_suggestions(base_snap({ changed_files = { "a.lua" }, diagnostics = { errors = 0, warnings = 2, info = 0, hints = 0, files = { ["a.lua"] = { warnings = 2 } } } })), "diagnostics-hotspot"), "diagnostics-hotspot stays quiet below the warning threshold")
+assert(not has_sug(suggestions.local_suggestions(base_snap({ changed_files = { "a.lua" }, diagnostics = { errors = 0, warnings = 5, info = 0, hints = 0, files = { ["b.lua"] = { warnings = 5 } } } })), "diagnostics-hotspot"), "diagnostics-hotspot ignores warnings in unchanged files")
+
 print("master-hand tests ok")

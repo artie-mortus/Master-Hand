@@ -329,7 +329,12 @@ require("master-hand").setup({
 
 Suggestions run in two stages:
 
-1. **Local heuristics** inspect steering goals, diagnostics, git diff, related files, recent edits, and repo index.
+1. **Local heuristics** inspect steering goals, diagnostics, git diff, related files, recent edits, and repo index. They are pure functions of the cached snapshot (no spawns, no reads), so they always run first, even with `provider = "none"`. They watch for:
+   - **Merge conflicts** — unmerged files in git status or conflict markers in the diff; flagged high-confidence so you resolve them before anything else.
+   - **Oversized diffs** — an uncommitted change near the diff-size bound or spanning many files; nudges you to commit in reviewable slices.
+   - **Test coverage** — source files changed with no test touched, when the repo actually has a test suite.
+   - **Diagnostics** — current errors, plus warnings concentrated in a file you are already changing.
+   - **Goals and context** — the inferred/pinned next step, related files, and unsaved buffer edits.
 2. **Optional model review** reads bounded, read-only context and returns extra suggestions.
 
 Advisory commands such as `:MHReview`, `:MHCommitMsg`, and `:MHExplain` are read-only model outputs; nothing is applied, edited, or committed.
