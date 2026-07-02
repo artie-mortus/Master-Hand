@@ -78,6 +78,18 @@ require("master-hand").setup({
 })
 ```
 
+No default keymaps are installed. Use the provided `<Plug>` mappings to bind your own keys:
+
+```lua
+vim.keymap.set("n", "<leader>mh", "<Plug>(MasterHandToggle)")
+vim.keymap.set("n", "<leader>ms", "<Plug>(MasterHandSuggest)")
+vim.keymap.set("n", "<leader>mp", "<Plug>(MasterHandPlan)")
+vim.keymap.set("n", "<leader>ma", "<Plug>(MasterHandAsk)")
+vim.keymap.set("n", "<leader>mm", "<Plug>(MasterHandPick)")
+vim.keymap.set("n", "<leader>mr", "<Plug>(MasterHandReview)")
+vim.keymap.set("n", "<leader>mt", "<Plug>(MasterHandTodo)")
+```
+
 ---
 
 <details open>
@@ -93,6 +105,7 @@ require("master-hand").setup({
 :MHCommitMsg                " draft and yank a commit message
 :MHTodo                     " send TODO/FIXME/HACK/XXX matches to quickfix
 :MHTest                     " infer a test command and queue it for approval
+:MHReset                    " reset goals, suggestions, and feedback
 :MHGoal Fix login redirect  " set long-term direction
 :MHNext Update auth docs    " optionally pin short-term next step
 :MHModel                    " show active model config
@@ -108,6 +121,7 @@ Sidebar keys:
 | `a` | Accept and send selected suggestion to external agent |
 | `d` | Dismiss suggestion |
 | `p` | Postpone suggestion |
+| `K` | Preview suggestion in a floating window |
 | `v` | View details |
 | `y` | Yank selected suggestion prompt |
 | `o` | Open first referenced file |
@@ -186,6 +200,8 @@ require("master-hand").setup({
 vim.o.statusline = "%f %{v:lua.require'master-hand'.statusline()}"
 -- lualine or any statusline can call require("master-hand").statusline()
 ```
+
+The statusline shows `MH n` for cached suggestions and appends `!n` when actions are pending approval, for example `MH 3 !1`.
 
 ### Cloud-ranked local/cloud routing
 
@@ -280,6 +296,7 @@ require("master-hand").setup({
 | `:MasterHandChanged` | `:MHChanged` | Send git changed files to quickfix |
 | `:MasterHandTest` | `:MHTest` | Infer a test command and queue it for approval |
 | `:MasterHandHistory` | `:MHHistory` | Show feedback and recent edit history |
+| `:MasterHandReset [goals\|suggestions\|all]` | `:MHReset [goals\|suggestions\|all]` | Reset saved goals, suggestions, or all local Master Hand state for this project |
 | `:MasterHandDiff [request]` | `:MHDiff [request]` | Prepare model-proposed diff for approval |
 | `:MasterHandApprove [id]` | `:MHApprove [id]` | Approve pending action |
 | `:MasterHandReject [id]` | `:MHReject [id]` | Reject pending action |
@@ -515,11 +532,13 @@ require("master-hand").setup({
 
 List-valued setup options replace defaults rather than merging index-wise. This applies to `ignore`, `commands.allowlist`, `commands.blocklist`, and `model.ranked`/`model.candidates`; include every item you want active. Command templates (`model.command`, `model.login_command`, and `agent.command`) must be argv tables, not shell strings.
 
-Long-term goal and feedback persist to:
+Long-term goal, feedback, and first-run state persist per project under:
 
 ```text
-stdpath("state") .. "/master-hand/state.json"
+stdpath("state") .. "/master-hand/"
 ```
+
+The filename is derived from the project root, so goals and feedback do not leak across repositories. Legacy `state.json` is still read as a seed if a project-specific state file does not exist yet.
 
 Configurable sidebar highlight groups:
 

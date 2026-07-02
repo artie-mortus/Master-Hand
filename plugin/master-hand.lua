@@ -15,6 +15,10 @@ local function auth_complete(arglead)
   return completion.auth_complete(arglead)
 end
 
+local function reset_complete()
+  return { "goals", "suggestions", "all" }
+end
+
 local commands = {
   MasterHand = { fn = function() mh.open() end, opts = {}, aliases = { "MH" } },
   MasterHandClose = { fn = function() mh.close() end, opts = {}, aliases = { "MHClose" } },
@@ -47,6 +51,7 @@ local commands = {
   MasterHandChanged = { fn = function() mh.changed() end, opts = {}, aliases = { "MHChanged" } },
   MasterHandTest = { fn = function() mh.test() end, opts = {}, aliases = { "MHTest" } },
   MasterHandHistory = { fn = function() mh.history() end, opts = {}, aliases = { "MHHistory" } },
+  MasterHandReset = { fn = function(opts) mh.reset(opts.args) end, opts = { nargs = "?", complete = reset_complete }, aliases = { "MHReset" } },
 }
 
 for name, command in pairs(commands) do
@@ -54,4 +59,21 @@ for name, command in pairs(commands) do
   for _, alias in ipairs(command.aliases) do
     vim.api.nvim_create_user_command(alias, command.fn, command.opts)
   end
+end
+
+local plug_maps = {
+  { "<Plug>(MasterHandToggle)", "toggle" },
+  { "<Plug>(MasterHandSuggest)", "suggest" },
+  { "<Plug>(MasterHandPlan)", "plan" },
+  { "<Plug>(MasterHandAsk)", "ask" },
+  { "<Plug>(MasterHandPick)", "pick" },
+  { "<Plug>(MasterHandReview)", "review" },
+  { "<Plug>(MasterHandTodo)", "todo" },
+}
+
+for _, map in ipairs(plug_maps) do
+  local lhs, method = map[1], map[2]
+  vim.keymap.set("n", lhs, function()
+    require("master-hand")[method]()
+  end, { silent = true })
 end

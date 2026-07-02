@@ -9,6 +9,7 @@ local auth = require("master-hand.auth")
 local agent = require("master-hand.agent")
 local actions = require("master-hand.actions")
 local state = require("master-hand.state")
+local storage = require("master-hand.storage")
 local ui = require("master-hand.ui")
 local search = require("master-hand.search")
 local index = require("master-hand.index")
@@ -39,6 +40,28 @@ local idx = index.build(vim.fn.getcwd())
 assert(idx.files_seen > 0, "index sees repo files")
 assert(idx.languages.Lua and idx.languages.Lua > 0, "index detects Lua files")
 assert(#idx.entrypoints > 0, "index detects entrypoints")
+
+config.setup({ storage = { enabled = true } })
+local root_a, root_b = "/tmp/fake-root-a", "/tmp/fake-root-b"
+local encoded_a, encoded_b = storage.state_file(root_a), storage.state_file(root_b)
+assert(encoded_a ~= encoded_b, "storage maps different roots to different files")
+local original_storage_state_file = storage.state_file
+local storage_dir = vim.fn.tempname()
+vim.fn.mkdir(storage_dir, "p")
+storage.state_file = function(root)
+  if root == nil or root == "" then return storage_dir .. "/state.json" end
+  return storage_dir .. "/" .. root:gsub("[^%w%-_]", "_") .. ".json"
+end
+local file_a, file_b = storage.state_file(root_a), storage.state_file(root_b)
+assert(file_a ~= file_b, "storage maps different roots to different files")
+storage.save({ x = 1 }, root_a)
+assert_eq(storage.load(root_a).x, 1, "storage saves and loads per-project state")
+if vim.fn.filereadable(storage.state_file()) ~= 1 then
+  assert(storage.load(root_b).x ~= 1, "storage does not leak state across project roots")
+end
+storage.state_file = original_storage_state_file
+vim.fn.delete(storage_dir, "rf")
+config.setup({ storage = { enabled = false } })
 
 local tmp_repo = vim.fn.tempname()
 vim.fn.mkdir(tmp_repo, "p")
@@ -99,6 +122,20 @@ assert_eq(vim.wo[ui.win].winfixwidth, true, "sidebar keeps fixed width across te
 vim.o.columns = 80
 ui.apply_width()
 assert_eq(vim.api.nvim_win_get_width(ui.win), 36, "sidebar clamps to max screen ratio")
+state.set_suggestions({ schema.suggestion({ title = "Preview me", reason = "This reason should render from cached state only.", files = { "lua/master-hand/ui.lua" }, next_action = "inspect float" }) })
+ui.render()
+local sidebar_lines = vim.api.nvim_buf_get_lines(ui.buf, 0, -1, false)
+for i, line in ipairs(sidebar_lines) do
+  if line:match("^1%.") then
+    vim.api.nvim_win_set_cursor(ui.win, { i, 0 })
+    break
+  end
+end
+local preview_ok, preview_err = pcall(ui.preview_selected)
+assert(preview_ok, "preview_selected does not throw: " .. tostring(preview_err))
+assert(ui.preview_win and vim.api.nvim_win_is_valid(ui.preview_win), "preview_selected opens a floating preview")
+ui.preview_selected()
+assert(not (ui.preview_win and vim.api.nvim_win_is_valid(ui.preview_win)), "second preview_selected closes the preview")
 ui.close()
 vim.o.columns = old_columns
 config.setup({ storage = { enabled = false } })
@@ -286,12 +323,20 @@ state.data.short_term_goal_source = nil
 
 local mh = require("master-hand")
 mh.setup({ proactivity = "passive", storage = { enabled = false }, model = { provider = "auto", name = "old", endpoint = "http://old" } })
+vim.cmd("runtime plugin/master-hand.lua")
+assert(vim.fn.maparg("<Plug>(MasterHandToggle)", "n") ~= "", "<Plug>(MasterHandToggle) is mapped")
 state.set_suggestions({ schema.suggestion({ title = "Toggle smoke" }) })
 mh.toggle()
 assert(ui.is_open(), "toggle opens sidebar")
 mh.toggle()
 assert(not ui.is_open(), "toggle closes sidebar")
 assert_eq(type(mh.statusline()), "string", "statusline returns string")
+state.data.pending_actions = {}
+local status_action = actions.create({ type = "command", title = "Pending statusline", argv = { "git", "status" } })
+state.set_suggestions({ schema.suggestion({ title = "Statusline pending" }) })
+assert(mh.statusline():match("!1"), "statusline reports pending approvals")
+actions.reject(status_action.id)
+state.data.pending_actions = {}
 local old_loading = state.data.loading
 state.data.loading = true
 assert(mh.statusline():match("MH"), "statusline reports loading")
@@ -367,6 +412,27 @@ mh.model({ "provider=openrouter", "model=anthropic/claude-3.5-sonnet", "api_key_
 assert_eq(config.get().model.provider, "openrouter", ":MHModel key=value sets provider")
 assert_eq(config.get().model.name, "anthropic/claude-3.5-sonnet", ":MHModel model= maps to name")
 assert_eq(config.get().model.api_key_env, "OPENROUTER_API_KEY", ":MHModel sets api key env")
+
+state.data.long_term_goal = "Reset long"
+state.data.long_term_goal_source = "user"
+state.data.short_term_goal = "Reset short"
+state.data.short_term_goal_source = "user"
+state.data.feedback = { reset_one = "accepted" }
+state.data.dismissed = { reset_two = true }
+state.data.last_dismissed = { suggestion = schema.suggestion({ id = "reset-two", title = "Reset two" }), index = 1 }
+state.set_suggestions({ schema.suggestion({ id = "reset-one", title = "Reset one" }) })
+mh.reset("goals")
+assert_eq(state.data.long_term_goal, nil, ":MHReset goals clears long-term goal")
+assert_eq(state.data.short_term_goal, nil, ":MHReset goals clears short-term goal")
+assert_eq(state.data.long_term_goal_source, "inferred", ":MHReset goals resets long-term source")
+assert_eq(#state.data.suggestions, 1, ":MHReset goals leaves suggestions")
+assert_eq(state.data.feedback.reset_one, "accepted", ":MHReset goals leaves feedback")
+mh.reset("all")
+assert_eq(#state.data.suggestions, 0, ":MHReset all clears suggestions")
+assert_eq(next(state.data.feedback), nil, ":MHReset all clears feedback")
+assert_eq(next(state.data.dismissed), nil, ":MHReset all clears dismissed ids")
+local reset_invalid_ok, reset_invalid_err = pcall(mh.reset, "bogus")
+assert(reset_invalid_ok, ":MHReset invalid arg does not throw: " .. tostring(reset_invalid_err))
 
 local original_show_text = ui.show_text
 local original_complete_async = providers.complete_async
@@ -485,6 +551,24 @@ ui.show_text = original_show_text
 providers.complete_async = original_complete_async
 git.diff_async = original_diff_async
 git.staged_diff_async = original_staged_diff_async
+config.setup({ storage = { enabled = false } })
+
+local original_state_file = storage.state_file
+local original_intro_notify = vim.notify
+local intro_dir = vim.fn.tempname()
+vim.fn.mkdir(intro_dir, "p")
+storage.state_file = function(root)
+  if root == nil or root == "" then return intro_dir .. "/state.json" end
+  return intro_dir .. "/project.json"
+end
+vim.notify = function() end
+state.data.seen_intro = false
+mh.setup({ proactivity = "passive", storage = { enabled = true }, model = { provider = "none" } })
+assert_eq(state.data.seen_intro, true, "fresh setup marks first-run intro seen")
+assert_eq(storage.load(state.data.root).seen_intro, true, "first-run intro flag persists per project")
+storage.state_file = original_state_file
+vim.notify = original_intro_notify
+vim.fn.delete(intro_dir, "rf")
 config.setup({ storage = { enabled = false } })
 
 local show_twice_ok, show_twice_err = pcall(function()

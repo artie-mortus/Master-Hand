@@ -4,7 +4,7 @@ local config = require("master-hand.config")
 local context = require("master-hand.context")
 local actions = require("master-hand.actions")
 
-local M = { win = nil, buf = nil, augroup = nil, ns = vim.api.nvim_create_namespace("master-hand-sidebar"), show_help = false }
+local M = { win = nil, buf = nil, augroup = nil, ns = vim.api.nvim_create_namespace("master-hand-sidebar"), show_help = false, preview_win = nil, preview_buf = nil, preview_group = nil }
 
 local default_highlights = {
   MasterHandTitle = { link = "Title" },
@@ -91,6 +91,19 @@ local function one_line(value)
   return (text:gsub("%s*\n%s*", " "))
 end
 
+local function close_preview()
+  if M.preview_win and pcall(vim.api.nvim_win_is_valid, M.preview_win) and vim.api.nvim_win_is_valid(M.preview_win) then
+    pcall(vim.api.nvim_win_close, M.preview_win, true)
+  end
+  M.preview_win = nil
+  M.preview_buf = nil
+  M.preview_id = nil
+  if M.preview_group then
+    pcall(vim.api.nvim_del_augroup_by_id, M.preview_group)
+    M.preview_group = nil
+  end
+end
+
 function M.is_open()
   return M.win and vim.api.nvim_win_is_valid(M.win)
 end
@@ -143,6 +156,7 @@ local function lines()
     table.insert(out, "  a accept/send selected suggestion")
     table.insert(out, "  d dismiss selected suggestion")
     table.insert(out, "  p postpone selected suggestion")
+    table.insert(out, "  K preview selected suggestion")
     table.insert(out, "  v view selected details")
     table.insert(out, "  y yank selected suggestion prompt")
     table.insert(out, "  o open first referenced file")
@@ -160,14 +174,26 @@ local function lines()
     table.insert(out, "")
   end
   if (config.get().agent or {}).enabled then
-    table.insert(out, "Keys: a approve/send  d dismiss  p postpone  r refresh  v view  y yank  o open  u undo  q close  1-9 jump  ? help")
+    table.insert(out, "Keys: a approve/send  d dismiss  p postpone  K preview  r refresh  v view  y yank  o open  u undo  q close  1-9 jump  ? help")
   else
-    table.insert(out, "Keys: a accept  d dismiss  p postpone  r refresh  v view  y yank  o open  u undo  q close  1-9 jump  ? help")
+    table.insert(out, "Keys: a accept  d dismiss  p postpone  K preview  r refresh  v view  y yank  o open  u undo  q close  1-9 jump  ? help")
   end
   return out
 end
 
+local function suggestion_exists(id)
+  for _, s in ipairs(state.data.suggestions or {}) do
+    if s.id == id then return true end
+  end
+  return false
+end
+
 function M.render()
+  -- Close the preview float when its suggestion left the list (refresh/reset);
+  -- spinner re-renders keep it open since the id is still present.
+  if M.preview_win and M.preview_id and not suggestion_exists(M.preview_id) then
+    close_preview()
+  end
   if not M.buf or not vim.api.nvim_buf_is_valid(M.buf) then
     M.buf = vim.api.nvim_create_buf(false, true)
     vim.bo[M.buf].buftype = "nofile"
@@ -243,6 +269,7 @@ function M.open()
   map("a", function() require("master-hand").accept_suggestion() end)
   map("d", function() require("master-hand").feedback("dismissed") end)
   map("p", function() require("master-hand").feedback("postponed") end)
+  map("K", M.preview_selected)
   map("v", M.view_selected)
   map("y", function() require("master-hand").yank_suggestion_prompt() end)
   map("o", M.open_selected_file)
@@ -258,6 +285,7 @@ function M.open()
 end
 
 function M.close()
+  close_preview()
   if M.is_open() then
     vim.api.nvim_win_close(M.win, true)
   end
@@ -274,6 +302,71 @@ function M.suggestion_under_cursor()
     local idx = tonumber(text:match("^(%d+)%."))
     if idx then return state.suggestion(idx) end
   end
+end
+
+local function wrapped(prefix, text, width)
+  local out = {}
+  local max_width = math.max(20, width - #prefix)
+  for _, raw in ipairs(vim.split(one_line(text), "%s+", { trimempty = true })) do
+    local last = out[#out]
+    if not last then
+      table.insert(out, prefix .. raw)
+    elseif #last + #raw + 1 <= max_width + #prefix then
+      out[#out] = last .. " " .. raw
+    else
+      table.insert(out, string.rep(" ", #prefix) .. raw)
+    end
+  end
+  if #out == 0 then table.insert(out, prefix) end
+  return out
+end
+
+function M.preview_selected()
+  if M.preview_win and pcall(vim.api.nvim_win_is_valid, M.preview_win) and vim.api.nvim_win_is_valid(M.preview_win) then
+    close_preview()
+    return
+  end
+  local s = M.suggestion_under_cursor()
+  if not s then
+    vim.notify("no suggestion under cursor", vim.log.levels.WARN)
+    return
+  end
+  local width = math.max(1, math.min(60, (vim.o.columns or 80) - 4))
+  local preview_lines = { one_line(s.title) }
+  vim.list_extend(preview_lines, wrapped("reason: ", s.reason, width))
+  table.insert(preview_lines, string.format("confidence: %.2f | action: %s", s.confidence or 0, one_line(s.action_type)))
+  if s.files and #s.files > 0 then table.insert(preview_lines, "files: " .. one_line(table.concat(s.files, ", "))) end
+  table.insert(preview_lines, "next: " .. one_line(s.next_action))
+
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.bo[buf].buftype = "nofile"
+  vim.bo[buf].bufhidden = "wipe"
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, preview_lines)
+  local height = math.min(#preview_lines, 15)
+  local ok, win = pcall(vim.api.nvim_open_win, buf, false, {
+    relative = "cursor",
+    width = width,
+    height = height,
+    row = 1,
+    col = 1,
+    style = "minimal",
+    border = "rounded",
+  })
+  if not ok then
+    pcall(vim.api.nvim_buf_delete, buf, { force = true })
+    vim.notify("preview failed: " .. tostring(win), vim.log.levels.ERROR)
+    return
+  end
+  M.preview_buf = buf
+  M.preview_win = win
+  M.preview_id = s.id
+  M.preview_group = vim.api.nvim_create_augroup("MasterHandPreview", { clear = true })
+  vim.api.nvim_create_autocmd({ "CursorMoved", "BufLeave" }, {
+    group = M.preview_group,
+    buffer = M.buf,
+    once = true,
+    callback = close_preview,
+  })
 end
 
 M.text_bufs = {}

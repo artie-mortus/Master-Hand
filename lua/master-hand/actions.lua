@@ -15,6 +15,15 @@ function M.get(id)
   if action and action.status == "pending" then return action end
 end
 
+-- Count without list()'s allocation/sort; statusline calls this every redraw.
+function M.count()
+  local n = 0
+  for _, action in pairs(state.data.pending_actions) do
+    if action.status == "pending" then n = n + 1 end
+  end
+  return n
+end
+
 function M.list()
   local out = {}
   for _, action in pairs(state.data.pending_actions) do

@@ -22,7 +22,7 @@ local loading_id = 0
 local run_suggest
 
 -- Persist only long-lived user intent/feedback, not volatile context or pending actions.
-local function save_state() storage.save(state.persistable()) end
+local function save_state() storage.save(state.persistable(), state.data.root) end
 
 local function refresh_suggestions()
   if ui.is_open() then run_suggest("suggest") end
@@ -105,8 +105,19 @@ end
 
 function M.setup(opts)
   config.setup(opts)
-  state.restore(storage.load())
   state.data.root = git.root()
+  local loaded, missing = storage.load(state.data.root)
+  -- Intro only when no state file exists; a corrupt file must not re-trigger it
+  -- (or get clobbered by the immediate save below).
+  local fresh = config.get().storage.enabled and missing and next(loaded or {}) == nil
+  state.restore(loaded)
+  if fresh then
+    state.data.seen_intro = true
+    save_state()
+    vim.schedule(function()
+      vim.notify("Master Hand ready: :MH to open, :MHAsk to ask, :checkhealth master-hand to verify setup")
+    end)
+  end
   setup_autocmds()
 end
 
@@ -126,7 +137,9 @@ end
 function M.statusline()
   if state.data.loading then return "MH ..." end
   local count = #(state.data.suggestions or {})
-  if count > 0 then return "MH " .. tostring(count) end
+  local pending = actions.count()
+  if count > 0 then return "MH " .. tostring(count) .. (pending > 0 and (" !" .. tostring(pending)) or "") end
+  if pending > 0 then return "MH !" .. tostring(pending) end
   return ""
 end
 
@@ -807,6 +820,35 @@ function M.sync()
   agent.sync()
   ui.render()
   vim.notify("Master Hand checked external file changes")
+end
+
+function M.reset(what)
+  what = vim.trim(what or "")
+  if what == "" then what = "all" end
+  local valid = { goals = true, suggestions = true, all = true }
+  if not valid[what] then
+    vim.notify("Master Hand reset expects one of: goals, suggestions, all", vim.log.levels.WARN)
+    return
+  end
+  if what == "goals" or what == "all" then
+    state.data.goal = nil
+    state.data.goal_source = "inferred"
+    state.data.long_term_goal = nil
+    state.data.long_term_goal_source = "inferred"
+    state.data.short_term_goal = nil
+    state.data.short_term_goal_source = "inferred"
+  end
+  if what == "suggestions" or what == "all" then
+    state.set_suggestions({})
+    state.data.dismissed = {}
+    state.data.last_dismissed = nil
+  end
+  if what == "all" then
+    state.data.feedback = {}
+  end
+  save_state()
+  if ui.is_open() then ui.render() end
+  vim.notify("Master Hand reset " .. what)
 end
 
 function M.approve_suggestion(index)

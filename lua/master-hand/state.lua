@@ -20,6 +20,7 @@ M.data = {
   loading = false,
   loading_message = nil,
   loading_frame = 1,
+  seen_intro = false,
 }
 
 function M.add_edit(bufnr)
@@ -71,6 +72,7 @@ function M.restore(data)
   M.data.short_term_goal_source = data.short_term_goal_source or M.data.short_term_goal_source
   M.data.feedback = data.feedback or M.data.feedback
   M.data.dismissed = data.dismissed or M.data.dismissed
+  M.data.seen_intro = data.seen_intro or M.data.seen_intro
 end
 
 function M.persistable()
@@ -83,6 +85,7 @@ function M.persistable()
     short_term_goal_source = M.data.short_term_goal_source,
     feedback = M.data.feedback,
     dismissed = M.data.dismissed,
+    seen_intro = M.data.seen_intro,
   }
 end
 
