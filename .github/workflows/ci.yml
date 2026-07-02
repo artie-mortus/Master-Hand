@@ -15,6 +15,8 @@ jobs:
         neovim: [stable, nightly]
     steps:
       - uses: actions/checkout@v4
+      - name: Install ripgrep
+        run: sudo apt-get update && sudo apt-get install -y ripgrep
       - uses: rhysd/action-setup-vim@v1
         with:
           neovim: true

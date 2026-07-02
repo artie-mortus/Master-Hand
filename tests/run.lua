@@ -909,6 +909,17 @@ agent.stop_all()
 assert_eq(killed, {}, "processes that exit on their own leave the tracking table")
 vim.system = original_system
 
+-- rg is optional: a failing/missing rg spawn degrades to no hits, never throws.
+original_system = vim.system
+vim.system = function() error("ENOENT: no such file or directory (cmd): 'rg'") end
+assert_eq(search.rg(vim.fn.getcwd(), "someterm"), {}, "search.rg degrades to empty when rg spawn fails")
+assert_eq(search.related_to_goal(vim.fn.getcwd(), "add configurable keybindings"), {}, "related_to_goal degrades when rg spawn fails")
+local rg_async_hits
+search.rg_async(vim.fn.getcwd(), "someterm", 5, function(hits) rg_async_hits = hits end)
+assert(vim.wait(1000, function() return rg_async_hits ~= nil end), "rg_async callback still runs on spawn failure")
+assert_eq(rg_async_hits, {}, "rg_async degrades to empty when rg spawn fails")
+vim.system = original_system
+
 -- Visual-range ask/explain: selection capture and prompt payloads.
 local prompts = require("master-hand.prompts")
 local sel_buf = vim.api.nvim_create_buf(false, true)

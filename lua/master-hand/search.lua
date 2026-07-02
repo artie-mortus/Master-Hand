@@ -47,10 +47,18 @@ local function parse_rg(res, limit)
   return out
 end
 
+-- rg is optional; every search degrades to {} when it is missing or fails.
+local function rg_available()
+  return vim.fn.executable("rg") == 1
+end
+
 function M.rg(root, query, limit)
-  if not query or query == "" then return {} end
+  if not query or query == "" or not rg_available() then return {} end
   limit = limit or 40
-  local res = vim.system(rg_args(query), { cwd = root, text = true, timeout = timeout_ms() }):wait()
+  local ok, res = pcall(function()
+    return vim.system(rg_args(query), { cwd = root, text = true, timeout = timeout_ms() }):wait()
+  end)
+  if not ok then return {} end
   return parse_rg(res, limit)
 end
 
@@ -58,7 +66,7 @@ end
 -- (parse_rg uses path.is_ignored -> vim.fn, banned in on_exit's fast-event
 -- context). Failures degrade to {} and cb always runs.
 function M.rg_async(root, query, limit, cb)
-  if not query or query == "" then cb({}); return end
+  if not query or query == "" or not rg_available() then cb({}); return end
   limit = limit or 40
   local ok = pcall(vim.system, rg_args(query), { cwd = root, text = true, timeout = timeout_ms() }, function(res)
     vim.schedule(function() cb(parse_rg(res, limit)) end)
@@ -67,7 +75,7 @@ function M.rg_async(root, query, limit, cb)
 end
 
 function M.rg_matches_async(root, pattern, limit, cb)
-  if not pattern or pattern == "" then cb({}); return end
+  if not pattern or pattern == "" or not rg_available() then cb({}); return end
   limit = limit or 100
   local ok = pcall(vim.system, rg_match_args(pattern), { cwd = root, text = true, timeout = timeout_ms() }, function(res)
     vim.schedule(function()
