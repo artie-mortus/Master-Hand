@@ -55,6 +55,19 @@ git_ok({ "git", "mv", "quoted \"old\".lua", "quoted \"new\".lua" })
 local changed = git.changed_files(tmp_repo)
 assert_eq(#changed, 1, "git status parser handles quoted rename")
 assert_eq(changed[1].file, "quoted \"new\".lua", "git status parser returns renamed target")
+
+vim.fn.writefile({ "SECRET_TOKEN=hunter2" }, tmp_repo .. "/.env")
+vim.fn.writefile({ "return 2" }, tmp_repo .. "/ok.lua")
+git_ok({ "git", "add", "-f", ".env", "ok.lua" })
+local staged_diff_done, staged_diff_out = false, nil
+git.staged_diff_async(tmp_repo, nil, function(out)
+  staged_diff_out = out
+  staged_diff_done = true
+end)
+vim.wait(5000, function() return staged_diff_done end)
+assert(staged_diff_done, "staged_diff_async calls back")
+assert(staged_diff_out:match("ok%.lua"), "staged diff includes normal staged files")
+assert(not staged_diff_out:match("hunter2"), "staged diff excludes ignored .env content")
 vim.fn.delete(tmp_repo, "rf")
 
 local s = schema.suggestion({ title = "Do thing", confidence = 9, action_type = "command" })
@@ -377,6 +390,100 @@ assert(ask_none_ok, ":MHAsk provider=none does not throw: " .. tostring(ask_none
 assert(not ask_called, ":MHAsk provider=none skips provider call")
 ui.show_text = original_show_text
 providers.complete_async = original_complete_async
+config.setup({ storage = { enabled = false } })
+
+local original_notify = vim.notify
+original_show_text = ui.show_text
+original_complete_async = providers.complete_async
+local original_diff_async = git.diff_async
+local original_staged_diff_async = git.staged_diff_async
+local notifications, shown_title, shown_text = {}, nil, nil
+vim.notify = function(msg, level) table.insert(notifications, { msg = msg, level = level }) end
+ui.show_text = function(title, text)
+  shown_title = title
+  shown_text = text
+end
+config.setup({ proactivity = "passive", storage = { enabled = false }, model = { provider = "auto" } })
+state.data.root = vim.fn.getcwd()
+state.data.last_context = { long_term_goal = "Ship tests", short_term_goal = "Review diff" }
+local review_called = false
+git.diff_async = function(_, _, _, cb) cb("diff --git a/a.lua b/a.lua\n+return 2") end
+providers.complete_async = function(messages, _, cb)
+  review_called = true
+  assert(messages[1].content:match("read%-only reviewer"), ":MHReview uses reviewer prompt")
+  cb("a.lua:1: high: bug. fix.")
+end
+mh.review()
+assert(review_called, ":MHReview calls provider")
+assert_eq(shown_title, "Master Hand Review", ":MHReview show_text title")
+review_called = false
+shown_title = nil
+notifications = {}
+git.diff_async = function(_, _, _, cb) cb("   \n") end
+mh.review()
+assert(not review_called, ":MHReview blank diff skips provider")
+assert(notifications[#notifications].msg:match("no uncommitted changes"), ":MHReview blank diff notifies")
+
+shown_title = nil
+providers.complete_async = function(messages, _, cb)
+  assert(messages[1].content:match("conventional commit"), ":MHCommitMsg uses commit prompt")
+  cb("feat: x")
+end
+git.staged_diff_async = function(_, _, cb) cb("staged diff") end
+mh.commit_msg()
+assert_eq(vim.fn.getreg('"'), "feat: x", ":MHCommitMsg yanks unnamed register")
+assert_eq(shown_title, "Master Hand Commit Message", ":MHCommitMsg show_text title")
+
+local diag_ns = vim.api.nvim_create_namespace("master-hand-test-diagnostics")
+local diag_buf = vim.api.nvim_create_buf(false, true)
+vim.api.nvim_set_current_buf(diag_buf)
+vim.api.nvim_buf_set_lines(diag_buf, 0, -1, false, { "local x = 1", "print(x)" })
+vim.bo[diag_buf].filetype = "lua"
+vim.diagnostic.set(diag_ns, diag_buf, { { lnum = 0, col = 6, message = "unused local x", severity = vim.diagnostic.severity.WARN } })
+local explain_called = false
+shown_title = nil
+providers.complete_async = function(messages, _, cb)
+  explain_called = true
+  assert(messages[1].content:match("Explain this diagnostic"), ":MHExplain uses diagnostic prompt")
+  cb("Unused local.")
+end
+mh.explain()
+assert(explain_called, ":MHExplain calls provider")
+assert_eq(shown_title, "Master Hand Explain", ":MHExplain show_text title")
+vim.diagnostic.reset(diag_ns, diag_buf)
+explain_called = false
+notifications = {}
+mh.explain()
+assert(not explain_called, ":MHExplain no diagnostics skips provider")
+assert(notifications[#notifications].msg:match("no diagnostics"), ":MHExplain no diagnostics notifies")
+
+local pick_select = vim.ui.select
+state.data.last_context = { root = vim.fn.getcwd(), branch = "test", open_buffers = {}, changed_files = {}, diagnostics = { errors = 0, warnings = 0 } }
+state.set_suggestions({ schema.suggestion({ id = "pick-one", title = "Pick me", confidence = 0.7 }) })
+local select_step = 0
+vim.ui.select = function(items, _, cb)
+  select_step = select_step + 1
+  if select_step == 1 then cb(items[1]) else cb("dismiss") end
+end
+mh.pick()
+assert_eq(#state.data.suggestions, 0, ":MHPick dismiss removes suggestion")
+state.set_suggestions({})
+local pick_empty_ok, pick_empty_err = pcall(mh.pick)
+assert(pick_empty_ok, ":MHPick no suggestions does not throw: " .. tostring(pick_empty_err))
+vim.ui.select = pick_select
+
+local yank_suggestion = schema.suggestion({ title = "Yank this prompt", reason = "copy it", files = { "lua/master-hand/init.lua" }, next_action = "test" })
+state.set_suggestions({ yank_suggestion })
+local yank_prompt = agent.prompt(yank_suggestion)
+assert(yank_prompt ~= "" and yank_prompt:match("Yank this prompt"), "agent prompt helper builds yankable prompt")
+mh.yank_suggestion_prompt(yank_suggestion)
+assert(vim.fn.getreg('"'):match("Yank this prompt"), "yank helper stores suggestion prompt")
+
+vim.notify = original_notify
+ui.show_text = original_show_text
+providers.complete_async = original_complete_async
+git.diff_async = original_diff_async
+git.staged_diff_async = original_staged_diff_async
 config.setup({ storage = { enabled = false } })
 
 local show_twice_ok, show_twice_err = pcall(function()

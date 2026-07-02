@@ -167,6 +167,52 @@ local function ask_question(question)
   end)
 end
 
+local function model_disabled()
+  if (config.get().model or {}).provider == "none" then
+    vim.notify("model disabled (provider=none); :MHModel to pick one", vim.log.levels.ERROR)
+    return true
+  end
+  return false
+end
+
+local function show_model_text(title, messages, loading_message, fail_prefix, after_success)
+  if model_disabled() then return end
+  local id = start_loading(loading_message)
+  if ui.is_open() then ui.render() end
+  local ok, err = pcall(providers.complete_async, messages, { max_tokens = config.get().model.max_tokens }, function(content, model_err)
+    if stop_loading(id) and ui.is_open() then ui.render() end
+    if content and content ~= "" then
+      local shown, show_err = pcall(ui.show_text, title, content)
+      if not shown then
+        vim.notify(fail_prefix .. " display failed: " .. tostring(show_err), vim.log.levels.ERROR)
+        return
+      end
+      if after_success then after_success(content) end
+    else
+      vim.notify(fail_prefix .. " failed: " .. tostring(model_err or "empty response"), vim.log.levels.ERROR)
+    end
+  end)
+  if not ok then
+    stop_loading(id)
+    vim.notify(fail_prefix .. " failed: " .. tostring(err), vim.log.levels.ERROR)
+  end
+end
+
+local function yank_text(text, notify_message)
+  vim.fn.setreg('"', text)
+  pcall(vim.fn.setreg, "+", text)
+  if notify_message then vim.notify(notify_message) end
+end
+
+function M.yank_suggestion_prompt(suggestion)
+  suggestion = suggestion or ui.suggestion_under_cursor()
+  if not suggestion then
+    vim.notify("No suggestion under cursor", vim.log.levels.WARN)
+    return
+  end
+  yank_text(agent.prompt(suggestion), "suggestion yanked")
+end
+
 function M.ask(question)
   question = vim.trim(question or "")
   if question == "" then
@@ -176,6 +222,78 @@ function M.ask(question)
     return
   end
   ask_question(question)
+end
+
+function M.review()
+  if model_disabled() then return end
+  git.diff_async(state.data.root, nil, config.get().context.max_diff_bytes, function(diff_text)
+    diff_text = vim.trim(diff_text or "")
+    if diff_text == "" then
+      vim.notify("no uncommitted changes to review")
+      return
+    end
+    local prompts = require("master-hand.prompts")
+    local snap = vim.tbl_deep_extend("force", state.data.last_context or {}, {
+      long_term_goal = state.data.long_term_goal,
+      short_term_goal = state.data.short_term_goal,
+    })
+    show_model_text("Master Hand Review", prompts.review(snap, diff_text), "Reviewing changes...", "Master Hand review")
+  end)
+end
+
+local function draft_commit_message(diff_text, staged)
+  local prompts = require("master-hand.prompts")
+  show_model_text("Master Hand Commit Message", prompts.commit_message(diff_text, staged), "Drafting commit message...", "Master Hand commit message", function(content)
+    yank_text(content)
+    vim.notify("commit message drafted (yanked)")
+  end)
+end
+
+function M.commit_msg()
+  if model_disabled() then return end
+  local max_bytes = config.get().context.max_diff_bytes
+  git.staged_diff_async(state.data.root, max_bytes, function(staged_diff)
+    staged_diff = vim.trim(staged_diff or "")
+    if staged_diff ~= "" then
+      draft_commit_message(staged_diff, true)
+      return
+    end
+    git.diff_async(state.data.root, nil, max_bytes, function(diff_text)
+      diff_text = vim.trim(diff_text or "")
+      if diff_text == "" then
+        vim.notify("nothing to describe")
+        return
+      end
+      draft_commit_message(diff_text, false)
+    end)
+  end)
+end
+
+function M.explain()
+  if model_disabled() then return end
+  local bufnr = vim.api.nvim_get_current_buf()
+  local cursor_line0 = vim.api.nvim_win_get_cursor(0)[1] - 1
+  local diagnostics = vim.diagnostic.get(bufnr, { lnum = cursor_line0 })
+  if #diagnostics == 0 then diagnostics = vim.diagnostic.get(bufnr) end
+  local diag = diagnostics[1]
+  if not diag then
+    vim.notify("no diagnostics in buffer")
+    return
+  end
+  local total = vim.api.nvim_buf_line_count(bufnr)
+  local start_line = math.max(0, (diag.lnum or cursor_line0) - 10)
+  local end_line = math.min(total, (diag.lnum or cursor_line0) + 11)
+  local raw = vim.api.nvim_buf_get_lines(bufnr, start_line, end_line, false)
+  local numbered = {}
+  for i, line in ipairs(raw) do table.insert(numbered, tostring(start_line + i) .. ": " .. line) end
+  local meta = {
+    file = vim.api.nvim_buf_get_name(bufnr),
+    filetype = vim.bo[bufnr].filetype,
+    line = (diag.lnum or cursor_line0) + 1,
+    column = (diag.col or 0) + 1,
+  }
+  local prompts = require("master-hand.prompts")
+  show_model_text("Master Hand Explain", prompts.explain(diag, table.concat(numbered, "\n"), meta), "Explaining diagnostic...", "Master Hand explain")
 end
 
 local function refresh_steered_suggestions()
@@ -617,6 +735,59 @@ function M.accept_suggestion()
   M.approve_suggestion()
 end
 
+local function apply_feedback(suggestion, action)
+  if not suggestion then
+    vim.notify("No suggestion under cursor", vim.log.levels.WARN)
+    return false
+  end
+  state.feedback(suggestion.id, action)
+  save_state()
+  if action == "dismissed" then
+    for i, s in ipairs(state.data.suggestions) do
+      if s.id == suggestion.id then
+        table.remove(state.data.suggestions, i)
+        break
+      end
+    end
+  end
+  ui.render()
+  vim.notify("Suggestion " .. action .. ": " .. suggestion.title)
+  return true
+end
+
+function M.pick()
+  if #(state.data.suggestions or {}) == 0 then
+    vim.notify("no suggestions; run :MHSuggest")
+    return
+  end
+  vim.ui.select(state.data.suggestions, {
+    prompt = "Master Hand suggestion",
+    format_item = function(s)
+      return string.format("%s (%.2f)", s.title or "untitled", s.confidence or 0)
+    end,
+  }, function(choice)
+    if not choice then return end
+    local actions_list = { "send to agent", "view details", "yank prompt", "dismiss", "postpone" }
+    vim.ui.select(actions_list, { prompt = choice.title or "Suggestion action" }, function(action)
+      if not action then return end
+      if action == "send to agent" then
+        for i, s in ipairs(state.data.suggestions) do
+          if s.id == choice.id then M.approve_suggestion(i); return end
+        end
+        vim.notify("suggestion no longer available", vim.log.levels.WARN)
+      elseif action == "view details" then
+        ui.show_text(choice.title, vim.inspect(choice))
+      elseif action == "yank prompt" then
+        M.yank_suggestion_prompt(choice)
+      elseif action == "dismiss" then
+        apply_feedback(choice, "dismissed")
+      elseif action == "postpone" then
+        apply_feedback(choice, "postponed")
+      end
+    end)
+  end)
+end
+
 function M.prepare_diff(request)
   local patch, err = diff.prepare(request)
   if not patch then
@@ -681,22 +852,7 @@ end
 
 function M.feedback(action)
   local suggestion = ui.suggestion_under_cursor()
-  if not suggestion then
-    vim.notify("No suggestion under cursor", vim.log.levels.WARN)
-    return
-  end
-  state.feedback(suggestion.id, action)
-  save_state()
-  if action == "dismissed" then
-    for i, s in ipairs(state.data.suggestions) do
-      if s.id == suggestion.id then
-        table.remove(state.data.suggestions, i)
-        break
-      end
-    end
-  end
-  ui.render()
-  vim.notify("Suggestion " .. action .. ": " .. suggestion.title)
+  apply_feedback(suggestion, action)
 end
 
 return M

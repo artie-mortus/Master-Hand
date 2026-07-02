@@ -89,6 +89,8 @@ require("master-hand").setup({
 :MHSuggest                  " refresh suggestions
 :MHPlan                     " ask for plan-style suggestions
 :MHAsk How does auth work?  " ask one repo-aware question
+:MHReview                   " review uncommitted changes
+:MHCommitMsg                " draft and yank a commit message
 :MHGoal Fix login redirect  " set long-term direction
 :MHNext Update auth docs    " optionally pin short-term next step
 :MHModel                    " show active model config
@@ -105,6 +107,8 @@ Sidebar keys:
 | `d` | Dismiss suggestion |
 | `p` | Postpone suggestion |
 | `v` | View details |
+| `y` | Yank selected suggestion prompt |
+| `o` | Open first referenced file |
 | `r` | Refresh suggestions |
 | `1-9` | Jump to suggestion number |
 | `?` | Toggle expanded help |
@@ -254,6 +258,10 @@ require("master-hand").setup({
 | `:MasterHandClose` | `:MHClose` | Close sidebar |
 | `:MasterHandToggle` | `:MHToggle` | Toggle sidebar |
 | `:MasterHandAsk [question]` | `:MHAsk [question]` | Ask one repo-aware question using cached or async-built context |
+| `:MasterHandReview` | `:MHReview` | Review uncommitted changes without applying anything |
+| `:MasterHandCommitMsg` | `:MHCommitMsg` | Draft and yank a commit message from staged or working-tree diff |
+| `:MasterHandExplain` | `:MHExplain` | Explain the diagnostic under cursor or first diagnostic in the buffer |
+| `:MasterHandPick` | `:MHPick` | Pick and act on suggestions without opening the sidebar |
 | `:MasterHandGoal <goal>` | `:MHGoal <goal>` | Set long-term direction |
 | `:MasterHandNext [goal]` | `:MHNext [goal]`, `:MHShort [goal]` | Set short-term next step; omit args to return to inference |
 | `:MasterHandPlan` | `:MHPlan` | Generate plan-style suggestions |
@@ -284,6 +292,8 @@ Suggestions run in two stages:
 
 1. **Local heuristics** inspect steering goals, diagnostics, git diff, related files, recent edits, and repo index.
 2. **Optional model review** reads bounded, read-only context and returns extra suggestions.
+
+Advisory commands such as `:MHReview`, `:MHCommitMsg`, and `:MHExplain` are read-only model outputs; nothing is applied, edited, or committed.
 
 Proactivity modes:
 

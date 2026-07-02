@@ -77,6 +77,14 @@ end
 -- Async per-file diff over an explicit file list. Files run sequentially so a
 -- large change set never fans out into many concurrent git processes.
 function M.diff_async(root, files, max_bytes, cb)
+  if not files then
+    M.changed_files_async(root, function(changed)
+      local changed_files = {}
+      for _, item in ipairs(changed or {}) do table.insert(changed_files, item.file) end
+      M.diff_async(root, changed_files, max_bytes, cb)
+    end)
+    return
+  end
   local queue = vim.deepcopy(files or {})
   local chunks = {}
   local function next_file()
@@ -96,6 +104,27 @@ function M.diff_async(root, files, max_bytes, cb)
     end)
   end
   next_file()
+end
+
+-- Staged diff honors the ignore list like every other diff path, so staged
+-- .env/secret files never reach model providers.
+function M.staged_diff_async(root, max_bytes, cb)
+  run_async(root, { "diff", "--cached", "--name-only", "-z" }, function(names)
+    local queue = {}
+    for f in (names or ""):gmatch("[^%z]+") do
+      if not path.is_ignored(f, config.get().ignore) then table.insert(queue, f) end
+    end
+    local chunks = {}
+    local function next_file()
+      local f = table.remove(queue, 1)
+      if not f then cb(truncate_diff(table.concat(chunks, "\n"), max_bytes)); return end
+      run_async(root, { "diff", "--cached", "--", f }, function(out)
+        if out ~= "" then table.insert(chunks, out) end
+        next_file()
+      end)
+    end
+    next_file()
+  end)
 end
 
 local function parse_status(out)

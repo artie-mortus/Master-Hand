@@ -144,6 +144,8 @@ local function lines()
     table.insert(out, "  d dismiss selected suggestion")
     table.insert(out, "  p postpone selected suggestion")
     table.insert(out, "  v view selected details")
+    table.insert(out, "  y yank selected suggestion prompt")
+    table.insert(out, "  o open first referenced file")
     table.insert(out, "  r refresh suggestions")
     table.insert(out, "  q close sidebar")
     table.insert(out, "  1-9 jump to suggestion")
@@ -157,9 +159,9 @@ local function lines()
     table.insert(out, "")
   end
   if (config.get().agent or {}).enabled then
-    table.insert(out, "Keys: a approve/send  d dismiss  p postpone  r refresh  v view  q close  1-9 jump  ? help")
+    table.insert(out, "Keys: a approve/send  d dismiss  p postpone  r refresh  v view  y yank  o open  q close  1-9 jump  ? help")
   else
-    table.insert(out, "Keys: a accept  d dismiss  p postpone  r refresh  v view  q close  1-9 jump  ? help")
+    table.insert(out, "Keys: a accept  d dismiss  p postpone  r refresh  v view  y yank  o open  q close  1-9 jump  ? help")
   end
   return out
 end
@@ -241,6 +243,8 @@ function M.open()
   map("d", function() require("master-hand").feedback("dismissed") end)
   map("p", function() require("master-hand").feedback("postponed") end)
   map("v", M.view_selected)
+  map("y", function() require("master-hand").yank_suggestion_prompt() end)
+  map("o", M.open_selected_file)
   map("?", function()
     M.show_help = not M.show_help
     M.render()
@@ -301,6 +305,41 @@ function M.view_selected()
     return
   end
   if state.data.last_command then M.show_text("Master Hand Command Output", vim.inspect(state.data.last_command)) end
+end
+
+local function absolute_file(file)
+  if not file or file == "" then return nil end
+  if file:match("^/") then return file end
+  return (state.data.root or vim.uv.cwd()) .. "/" .. file
+end
+
+local function goto_previous_normal_window()
+  local current = vim.api.nvim_get_current_win()
+  pcall(vim.cmd, "wincmd p")
+  if vim.api.nvim_get_current_win() ~= current and vim.api.nvim_get_current_buf() ~= M.buf then return true end
+  for _, win in ipairs(vim.api.nvim_list_wins()) do
+    if win ~= M.win and vim.api.nvim_win_is_valid(win) then
+      vim.api.nvim_set_current_win(win)
+      return true
+    end
+  end
+  return false
+end
+
+function M.open_selected_file()
+  local s = M.suggestion_under_cursor()
+  if not s then
+    vim.notify("No suggestion under cursor", vim.log.levels.WARN)
+    return
+  end
+  local file = s.files and s.files[1]
+  if not file or file == "" then
+    vim.notify("suggestion has no files", vim.log.levels.WARN)
+    return
+  end
+  if not goto_previous_normal_window() then vim.cmd("vsplit") end
+  local ok, err = pcall(vim.cmd, "edit " .. vim.fn.fnameescape(absolute_file(file)))
+  if not ok then vim.notify("open file failed: " .. tostring(err), vim.log.levels.ERROR) end
 end
 
 return M

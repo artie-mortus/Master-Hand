@@ -31,6 +31,12 @@ local function ask_context(snap)
   }
 end
 
+local function state_goal(snap, kind)
+  snap = snap or {}
+  if kind == "long" then return snap.long_term_goal or snap.goal end
+  return snap.short_term_goal or snap.goal
+end
+
 function M.suggestions(snap, mode, local_suggestions)
   local payload = vim.json.encode({ mode = mode or "suggest", context = snap, local_suggestions = local_suggestions or {} })
   return {
@@ -43,6 +49,27 @@ function M.ask(snap, question)
   return {
     { role = "system", content = "You are Master Hand, a read-only repo assistant inside Neovim. Answer concisely using the provided bounded repository context. Cite files by repo-relative path when relevant. Do not propose diffs or commands unless the user explicitly asks for them. Never claim you edited files or ran commands." },
     { role = "user", content = vim.json.encode({ question = question, context = ask_context(snap) }) },
+  }
+end
+
+function M.review(snap, diff_text)
+  return {
+    { role = "system", content = "You are a read-only reviewer. Find bugs, risks, and missing tests in this diff. Return one finding per line in the form `file:line: severity: problem. fix.` No praise. Do not propose applying changes." },
+    { role = "user", content = vim.json.encode({ goal = { long_term = state_goal(snap, "long"), short_term = state_goal(snap, "short") }, diff = diff_text }) },
+  }
+end
+
+function M.commit_message(diff_text, staged)
+  return {
+    { role = "system", content = "Write ONE conventional commit message for this diff. Subject imperative <=72 chars, optional wrapped body explaining why. Return only the message text, no fences, no commentary." },
+    { role = "user", content = vim.json.encode({ staged = staged == true, diff = diff_text }) },
+  }
+end
+
+function M.explain(diag, snippet, meta)
+  return {
+    { role = "system", content = "Explain this diagnostic concisely: what it means, likely cause, how to fix. Read-only; do not claim to have edited anything." },
+    { role = "user", content = vim.json.encode({ diagnostic = diag, snippet = snippet, meta = meta }) },
   }
 end
 
