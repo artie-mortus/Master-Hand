@@ -13,10 +13,14 @@ local ui = require("master-hand.ui")
 local search = require("master-hand.search")
 local index = require("master-hand.index")
 local git = require("master-hand.git")
+local health = require("master-hand.health")
 
 local function assert_eq(a, b, msg) assert(vim.deep_equal(a, b), (msg or "assert_eq") .. ": " .. vim.inspect(a) .. " ~= " .. vim.inspect(b)) end
 
 config.setup({ storage = { enabled = false } })
+assert_eq(type(health.check), "function", "health module exports check")
+local health_ok, health_err = pcall(vim.cmd, "checkhealth master-hand")
+assert(health_ok, ":checkhealth master-hand does not error: " .. tostring(health_err))
 assert_eq(config.get().model.provider, "auto")
 assert_eq(config.get().model.timeout_ms, 60000, "model timeout allows cold local models")
 assert_eq(config.get().agent.enabled, true, "agent handoff enabled by default after approval")
@@ -268,6 +272,16 @@ state.data.short_term_goal_source = nil
 
 local mh = require("master-hand")
 mh.setup({ proactivity = "passive", storage = { enabled = false }, model = { provider = "auto", name = "old", endpoint = "http://old" } })
+state.set_suggestions({ schema.suggestion({ title = "Toggle smoke" }) })
+mh.toggle()
+assert(ui.is_open(), "toggle opens sidebar")
+mh.toggle()
+assert(not ui.is_open(), "toggle closes sidebar")
+assert_eq(type(mh.statusline()), "string", "statusline returns string")
+local old_loading = state.data.loading
+state.data.loading = true
+assert(mh.statusline():match("MH"), "statusline reports loading")
+state.data.loading = old_loading
 mh.model({ "ollama", "qwen3-coder-local:latest" })
 assert_eq(config.get().model.provider, "ollama", ":MHModel sets provider")
 assert_eq(config.get().model.name, "qwen3-coder-local:latest", ":MHModel sets model name")
@@ -339,6 +353,39 @@ mh.model({ "provider=openrouter", "model=anthropic/claude-3.5-sonnet", "api_key_
 assert_eq(config.get().model.provider, "openrouter", ":MHModel key=value sets provider")
 assert_eq(config.get().model.name, "anthropic/claude-3.5-sonnet", ":MHModel model= maps to name")
 assert_eq(config.get().model.api_key_env, "OPENROUTER_API_KEY", ":MHModel sets api key env")
+
+local original_show_text = ui.show_text
+local original_complete_async = providers.complete_async
+local ask_called = false
+ui.show_text = function(title, text)
+  assert_eq(title, "Master Hand Answer", ":MHAsk answer title")
+  assert_eq(text, "answer", ":MHAsk answer content")
+end
+providers.complete_async = function(messages, _, cb)
+  ask_called = true
+  assert(messages[1].content:match("read%-only repo assistant"), ":MHAsk uses read-only system prompt")
+  cb("answer")
+end
+state.data.last_context = { root = vim.fn.getcwd(), branch = "test", open_buffers = {}, changed_files = {}, diagnostics = { errors = 0, warnings = 0 }, related = {}, symbols = {}, repo_files = {}, repo_index = {} }
+config.setup({ proactivity = "passive", storage = { enabled = false }, model = { provider = "auto" } })
+mh.ask("what is this repo")
+assert(ask_called, ":MHAsk calls async provider")
+ask_called = false
+config.setup({ proactivity = "passive", storage = { enabled = false }, model = { provider = "none" } })
+local ask_none_ok, ask_none_err = pcall(mh.ask, "what is this repo")
+assert(ask_none_ok, ":MHAsk provider=none does not throw: " .. tostring(ask_none_err))
+assert(not ask_called, ":MHAsk provider=none skips provider call")
+ui.show_text = original_show_text
+providers.complete_async = original_complete_async
+config.setup({ storage = { enabled = false } })
+
+local show_twice_ok, show_twice_err = pcall(function()
+  ui.show_text("Master Hand Answer", "first")
+  ui.show_text("Master Hand Answer", "second")
+end)
+assert(show_twice_ok, "show_text reuses buffer for repeated title: " .. tostring(show_twice_err))
+local reused = ui.text_bufs["Master Hand Answer"]
+assert_eq(vim.api.nvim_buf_get_lines(reused, 0, -1, false), { "second" }, "show_text replaces content in reused buffer")
 
 state.data.pending_actions = {}
 local diff_mod = require("master-hand.diff")

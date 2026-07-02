@@ -85,8 +85,10 @@ require("master-hand").setup({
 
 ```vim
 :MH                         " open sidebar; starts async suggestions if empty
+:MHToggle                   " toggle sidebar
 :MHSuggest                  " refresh suggestions
 :MHPlan                     " ask for plan-style suggestions
+:MHAsk How does auth work?  " ask one repo-aware question
 :MHGoal Fix login redirect  " set long-term direction
 :MHNext Update auth docs    " optionally pin short-term next step
 :MHModel                    " show active model config
@@ -104,6 +106,8 @@ Sidebar keys:
 | `p` | Postpone suggestion |
 | `v` | View details |
 | `r` | Refresh suggestions |
+| `1-9` | Jump to suggestion number |
+| `?` | Toggle expanded help |
 | `q` | Close sidebar |
 
 `a` sends the selected suggestion to the configured external coding agent and starts short-lived `:checktime` polling so Neovim notices saved edits. Set `agent.enabled = false` for feedback-only mode.
@@ -117,6 +121,7 @@ Flow: **open → ask/goal → read suggestions → approve only useful help**.
 
 - Neovim 0.10+
 - `git` for status/diff context
+- Run `:checkhealth master-hand` to verify required tools, optional model/agent helpers, auth status, and storage writability.
 - Optional tools:
   - `rg` for repo search
   - tree-sitter parsers for symbol context
@@ -166,6 +171,13 @@ require("master-hand").setup({
 require("master-hand").setup({
   model = { provider = "auto" }, -- picks local coder/code/Qwen model when available
 })
+```
+
+### Statusline
+
+```lua
+vim.o.statusline = "%f %{v:lua.require'master-hand'.statusline()}"
+-- lualine or any statusline can call require("master-hand").statusline()
 ```
 
 ### Cloud-ranked local/cloud routing
@@ -240,6 +252,8 @@ require("master-hand").setup({
 | --- | --- | --- |
 | `:MasterHand` | `:MH` | Open sidebar; async-load suggestions if empty |
 | `:MasterHandClose` | `:MHClose` | Close sidebar |
+| `:MasterHandToggle` | `:MHToggle` | Toggle sidebar |
+| `:MasterHandAsk [question]` | `:MHAsk [question]` | Ask one repo-aware question using cached or async-built context |
 | `:MasterHandGoal <goal>` | `:MHGoal <goal>` | Set long-term direction |
 | `:MasterHandNext [goal]` | `:MHNext [goal]`, `:MHShort [goal]` | Set short-term next step; omit args to return to inference |
 | `:MasterHandPlan` | `:MHPlan` | Generate plan-style suggestions |
@@ -259,6 +273,7 @@ require("master-hand").setup({
 | `:MasterHandApproveSuggestion [n]` | `:MHSend [n]` | Send approved suggestion to external agent |
 | `:MasterHandSync` | `:MHSync` | Refresh buffers after external edits |
 | `:MasterHandSearch <query>` | `:MHSearch <query>` | Search repo with ripgrep |
+| `:checkhealth master-hand` |  | Run Master Hand health checks |
 
 </details>
 

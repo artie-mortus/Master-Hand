@@ -4,7 +4,7 @@ local config = require("master-hand.config")
 local context = require("master-hand.context")
 local actions = require("master-hand.actions")
 
-local M = { win = nil, buf = nil, augroup = nil, ns = vim.api.nvim_create_namespace("master-hand-sidebar") }
+local M = { win = nil, buf = nil, augroup = nil, ns = vim.api.nvim_create_namespace("master-hand-sidebar"), show_help = false }
 
 local default_highlights = {
   MasterHandTitle = { link = "Title" },
@@ -54,7 +54,7 @@ local function apply_highlights(buf)
       line_hl(buf, lnum, "MasterHandTitle")
     elseif line:match("^─+$") then
       line_hl(buf, lnum, "MasterHandRule")
-    elseif line == "Steering" or line == "Suggestions" or line == "Pending approvals" then
+    elseif line == "Steering" or line == "Suggestions" or line == "Pending approvals" or line == "Help" then
       line_hl(buf, lnum, "MasterHandSection")
     elseif line:match("^model:") then
       line_hl(buf, lnum, "MasterHandModel")
@@ -138,10 +138,28 @@ local function lines()
     table.insert(out, "Last command: exit " .. state.data.last_command.code)
   end
   table.insert(out, "")
+  if M.show_help then
+    table.insert(out, "Help")
+    table.insert(out, "  a accept/send selected suggestion")
+    table.insert(out, "  d dismiss selected suggestion")
+    table.insert(out, "  p postpone selected suggestion")
+    table.insert(out, "  v view selected details")
+    table.insert(out, "  r refresh suggestions")
+    table.insert(out, "  q close sidebar")
+    table.insert(out, "  1-9 jump to suggestion")
+    table.insert(out, "  ? toggle help")
+    table.insert(out, "  :MHGoal set long-term direction")
+    table.insert(out, "  :MHNext set short-term next step")
+    table.insert(out, "  :MHAsk ask repo-aware question")
+    table.insert(out, "  :MHModel choose model")
+    table.insert(out, "  :MHToggle toggle sidebar")
+    table.insert(out, "  :checkhealth master-hand")
+    table.insert(out, "")
+  end
   if (config.get().agent or {}).enabled then
-    table.insert(out, "Keys: a approve/send  d dismiss  p postpone  r refresh  v view  q close")
+    table.insert(out, "Keys: a approve/send  d dismiss  p postpone  r refresh  v view  q close  1-9 jump  ? help")
   else
-    table.insert(out, "Keys: a accept  d dismiss  p postpone  r refresh  v view  q close")
+    table.insert(out, "Keys: a accept  d dismiss  p postpone  r refresh  v view  q close  1-9 jump  ? help")
   end
   return out
 end
@@ -188,6 +206,18 @@ local function ensure_resize_autocmd()
   })
 end
 
+local function jump_to_suggestion(index)
+  if not M.is_open() or not M.buf or not vim.api.nvim_buf_is_valid(M.buf) then return end
+  local pattern = "^" .. tostring(index) .. "%."
+  local buf_lines = vim.api.nvim_buf_get_lines(M.buf, 0, -1, false)
+  for i, line in ipairs(buf_lines) do
+    if line:match(pattern) then
+      pcall(vim.api.nvim_win_set_cursor, M.win, { i, 0 })
+      return
+    end
+  end
+end
+
 function M.open()
   M.render()
   if M.is_open() then
@@ -211,6 +241,14 @@ function M.open()
   map("d", function() require("master-hand").feedback("dismissed") end)
   map("p", function() require("master-hand").feedback("postponed") end)
   map("v", M.view_selected)
+  map("?", function()
+    M.show_help = not M.show_help
+    M.render()
+  end)
+  for i = 1, 9 do
+    local idx = i
+    map(tostring(i), function() jump_to_suggestion(idx) end)
+  end
 end
 
 function M.close()
@@ -232,15 +270,28 @@ function M.suggestion_under_cursor()
   end
 end
 
+M.text_bufs = {}
+
 function M.show_text(title, text)
-  local buf = vim.api.nvim_create_buf(false, true)
-  vim.bo[buf].buftype = "nofile"
-  vim.bo[buf].bufhidden = "wipe"
+  -- Reuse the buffer for a given title; naming a second buffer the same title raises E95.
+  local buf = M.text_bufs[title]
+  if not (buf and vim.api.nvim_buf_is_valid(buf)) then
+    buf = vim.api.nvim_create_buf(false, true)
+    vim.bo[buf].buftype = "nofile"
+    vim.bo[buf].bufhidden = "wipe"
+    pcall(vim.api.nvim_buf_set_name, buf, title)
+    M.text_bufs[title] = buf
+  end
+  vim.bo[buf].modifiable = true
   vim.api.nvim_buf_set_lines(buf, 0, -1, false, vim.split(text or "", "\n", { plain = true }))
   vim.bo[buf].modifiable = false
-  vim.cmd("vnew")
-  vim.api.nvim_win_set_buf(0, buf)
-  vim.api.nvim_buf_set_name(buf, title)
+  local win = vim.fn.bufwinid(buf)
+  if win ~= -1 then
+    vim.api.nvim_set_current_win(win)
+  else
+    vim.cmd("vnew")
+    vim.api.nvim_win_set_buf(0, buf)
+  end
 end
 
 function M.view_selected()

@@ -18,6 +18,8 @@ end
 local commands = {
   MasterHand = { fn = function() mh.open() end, opts = {}, aliases = { "MH" } },
   MasterHandClose = { fn = function() mh.close() end, opts = {}, aliases = { "MHClose" } },
+  MasterHandToggle = { fn = function() mh.toggle() end, opts = {}, aliases = { "MHToggle" } },
+  MasterHandAsk = { fn = function(opts) mh.ask(opts.args) end, opts = { nargs = "*" }, aliases = { "MHAsk" } },
   MasterHandGoal = { fn = function(opts) mh.set_goal(opts.args) end, opts = { nargs = "+" }, aliases = { "MHGoal" } },
   MasterHandNext = { fn = function(opts) mh.set_next(opts.args) end, opts = { nargs = "*" }, aliases = { "MHNext", "MHShort" } },
   MasterHandPlan = { fn = function() mh.plan() end, opts = {}, aliases = { "MHPlan" } },

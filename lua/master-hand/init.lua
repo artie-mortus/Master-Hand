@@ -118,6 +118,66 @@ function M.close()
   ui.close()
 end
 
+function M.toggle()
+  if ui.is_open() then M.close() else M.open() end
+end
+
+function M.statusline()
+  if state.data.loading then return "MH ..." end
+  local count = #(state.data.suggestions or {})
+  if count > 0 then return "MH " .. tostring(count) end
+  return ""
+end
+
+local function ask_with_snapshot(snap, question, id)
+  local prompts = require("master-hand.prompts")
+  local ok, err = pcall(providers.complete_async, prompts.ask(snap, question), { max_tokens = config.get().model.max_tokens }, function(content, model_err)
+    if stop_loading(id) and ui.is_open() then ui.render() end
+    if content and content ~= "" then
+      local shown, show_err = pcall(ui.show_text, "Master Hand Answer", content)
+      if not shown then vim.notify("Master Hand answer display failed: " .. tostring(show_err), vim.log.levels.ERROR) end
+    else
+      vim.notify("Master Hand ask failed: " .. tostring(model_err or "empty response"), vim.log.levels.ERROR)
+    end
+  end)
+  if not ok then
+    stop_loading(id)
+    vim.notify("Master Hand ask failed: " .. tostring(err), vim.log.levels.ERROR)
+  end
+end
+
+local function ask_question(question)
+  question = vim.trim(question or "")
+  if question == "" then
+    vim.notify("ask cancelled", vim.log.levels.WARN)
+    return
+  end
+  if (config.get().model or {}).provider == "none" then
+    vim.notify("model disabled (provider=none); :MHModel to pick one", vim.log.levels.ERROR)
+    return
+  end
+  local id = start_loading("Asking model...")
+  if ui.is_open() then ui.render() end
+  if state.data.last_context then
+    ask_with_snapshot(state.data.last_context, question, id)
+    return
+  end
+  context.snapshot_async({ quick = false }, function(snap)
+    ask_with_snapshot(snap, question, id)
+  end)
+end
+
+function M.ask(question)
+  question = vim.trim(question or "")
+  if question == "" then
+    vim.ui.input({ prompt = "Ask Master Hand: " }, function(input)
+      ask_question(input)
+    end)
+    return
+  end
+  ask_question(question)
+end
+
 local function refresh_steered_suggestions()
   state.set_suggestions({})
   if ui.is_open() then

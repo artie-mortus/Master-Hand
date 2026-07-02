@@ -1,11 +1,48 @@
 -- Prompt builders for model-backed suggestions and proposed diffs.
 local M = {}
 
+local function first_n(list, n)
+  local out = {}
+  for i, item in ipairs(list or {}) do
+    if i > n then break end
+    out[i] = item
+  end
+  return out
+end
+
+local function ask_context(snap)
+  snap = snap or {}
+  return {
+    root = snap.root,
+    branch = snap.branch,
+    short_term_goal = snap.short_term_goal or snap.goal,
+    short_term_goal_source = snap.short_term_goal_source or snap.goal_source,
+    long_term_goal = snap.long_term_goal,
+    long_term_goal_source = snap.long_term_goal_source,
+    open_buffers = first_n(snap.open_buffers, 12),
+    changed_files = first_n(snap.changed_files, 24),
+    diagnostics = snap.diagnostics,
+    git_status = snap.git_status,
+    diff = snap.diff,
+    repo_files = first_n(snap.repo_files, 80),
+    repo_index = snap.repo_index,
+    related = first_n(snap.related, 24),
+    symbols = first_n(snap.symbols, 40),
+  }
+end
+
 function M.suggestions(snap, mode, local_suggestions)
   local payload = vim.json.encode({ mode = mode or "suggest", context = snap, local_suggestions = local_suggestions or {} })
   return {
     { role = "system", content = "You are Master Hand, a Neovim coding assistant. First review local_suggestions, then inspect provided repo context and code excerpts. Steer every suggestion by context.short_term_goal as the immediate next step and context.long_term_goal as the broader direction; only deviate for safety/correctness. Return only JSON array of suggestions with title, reason, files, confidence, next_action, action_type. Act as an assistant: never claim to edit files or run commands directly; use proposed_edit or command only as suggestions requiring approval." },
     { role = "user", content = payload },
+  }
+end
+
+function M.ask(snap, question)
+  return {
+    { role = "system", content = "You are Master Hand, a read-only repo assistant inside Neovim. Answer concisely using the provided bounded repository context. Cite files by repo-relative path when relevant. Do not propose diffs or commands unless the user explicitly asks for them. Never claim you edited files or ran commands." },
+    { role = "user", content = vim.json.encode({ question = question, context = ask_context(snap) }) },
   }
 end
 
