@@ -18,6 +18,9 @@ end
 
 local function replace_vars(value, vars)
   if type(value) ~= "string" then return value end
+  -- "$" as a whole argv element is prompt shorthand; embedded "$" stays
+  -- literal so env-var-looking arguments are never rewritten.
+  if value == "$" then return tostring(vars.prompt or "") end
   return (value:gsub("{([%w_]+)}", function(key)
     return tostring(vars[key] or "")
   end))

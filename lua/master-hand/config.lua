@@ -64,7 +64,7 @@ M.defaults = {
     enabled = true,
     adapter = "auto", -- auto | pi | codex | tmux | zellij | terminal
     executable = nil, -- defaults to pi, or codex when adapter/executable says codex
-    command = nil, -- optional argv template list; supports {prompt}, {root}, {prompt_q}, {root_q}; shell strings rejected
+    command = nil, -- optional argv template list; "$" or {prompt} = prompt, plus {root}, {prompt_q}, {root_q}; shell strings rejected
     target = nil, -- tmux target pane/window; or MASTER_HAND_TMUX_TARGET
     timeout_ms = nil, -- optional kill timeout for dispatched agent processes; nil = unlimited (handoffs are long-running by design)
     auto_checktime = true,

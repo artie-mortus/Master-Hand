@@ -441,7 +441,7 @@ Adapters:
 - `pi` — runs `pi <prompt>` or `executable <prompt>`
 - `codex` — runs `codex exec <prompt>`
 - `tmux` — sends prompt to `agent.target` or `MASTER_HAND_TMUX_TARGET`
-- `zellij` — starts a pane named `Master Hand Agent`
+- `zellij` — runs `pi` (or `agent.executable`) with the prompt in a pane named `Master Hand Agent`
 - `terminal` — opens a Neovim terminal split
 
 Custom argv template:
@@ -450,14 +450,27 @@ Custom argv template:
 require("master-hand").setup({
   agent = {
     enabled = true,
-    command = { "pi", "{prompt}" }, -- argv only; no shell string
+    command = { "pi", "$" }, -- argv only; no shell string
   },
 })
 ```
 
-Template variables: `{prompt}`, `{root}`, `{prompt_q}`, `{root_q}`.
+Template variables: `$` (whole-element shorthand for the prompt), `{prompt}`, `{root}`, `{prompt_q}`, `{root_q}`. A `$` embedded inside a longer argument (for example `A=$B`) stays literal; only an element that is exactly `$` expands.
 
 Custom agent `command` must be an argv table. Shell command strings are rejected.
+
+Instead of relying on adapter defaults, you can state the full handoff explicitly — for example pi inside a Zellij pane:
+
+```lua
+require("master-hand").setup({
+  agent = {
+    enabled = true,
+    command = { "zellij", "run", "--cwd", "{root}", "--", "pi", "$" },
+  },
+})
+```
+
+This is equivalent to the built-in `zellij` adapter, which runs `pi` (or `agent.executable`) in a pane named `Master Hand Agent`.
 
 Tmux target example:
 
@@ -531,6 +544,7 @@ require("master-hand").setup({
     enabled = true, -- handoff only happens after approving a suggestion
     adapter = "auto",
     executable = nil, -- agent binary; defaults to pi, or codex when adapter says codex
+    command = nil, -- argv template; "$" or {prompt} = prompt, plus {root}, {prompt_q}, {root_q}
     target = nil, -- tmux target pane/window; or MASTER_HAND_TMUX_TARGET
     timeout_ms = nil, -- optional kill timeout for dispatched agent processes; nil = unlimited (handoffs are long-running)
     auto_checktime = true, -- poll :checktime after handoff so external edits reload
