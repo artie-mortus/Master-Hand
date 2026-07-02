@@ -122,7 +122,9 @@ function M.setup(opts)
 end
 
 function M.open()
-  ui.open()
+  -- Repeat :MH while the sidebar is open is an explicit "take me there".
+  local already_open = ui.is_open()
+  ui.open(already_open and { focus = true } or nil)
   if #state.data.suggestions == 0 and not state.data.loading then run_suggest("suggest") end
 end
 

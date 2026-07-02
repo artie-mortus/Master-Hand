@@ -164,6 +164,7 @@ require("master-hand").setup({
     width = 46,
     max_width_ratio = 0.45,
     side = "right", -- or "left"
+    focus = false, -- true: opening the sidebar moves the cursor into it
     highlights = {
       MasterHandTitle = { fg = "#89b4fa", bold = true },
       MasterHandSection = { fg = "#cba6f7", bold = true },
@@ -177,6 +178,8 @@ require("master-hand").setup({
 ```
 
 The sidebar uses `winfixwidth` and reapplies width on `VimResized`, so terminal/i3/fullscreen resizes should not stretch it across the editor.
+
+Opening or refreshing the sidebar never steals the cursor from the window you are editing. Run `:MH` again while it is open to jump into it, or set `ui.focus = true` to always enter the sidebar on open.
 
 ### Local-only suggestions
 
@@ -525,6 +528,7 @@ require("master-hand").setup({
     width = 46,
     max_width_ratio = 0.45,
     side = "right",
+    focus = false, -- opening/refreshing never steals the cursor; repeat :MH jumps in
     highlights = {},
   },
 })

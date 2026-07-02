@@ -79,6 +79,7 @@ M.defaults = {
     width = 46,
     max_width_ratio = 0.45,
     side = "right",
+    focus = false, -- opening/refreshing the sidebar never steals the cursor; repeat :MH jumps to it
     highlights = {}, -- override MasterHand* sidebar highlight groups from setup()
   },
 }

@@ -247,13 +247,19 @@ local function jump_to_suggestion(index)
   end
 end
 
-function M.open()
+-- opts.focus overrides ui.focus config; default keeps the cursor in the
+-- user's window so opens/refreshes never hijack typing.
+function M.open(open_opts)
+  open_opts = open_opts or {}
+  local focus = open_opts.focus
+  if focus == nil then focus = (config.get().ui or {}).focus == true end
   M.render()
   if M.is_open() then
     M.apply_width()
-    vim.api.nvim_set_current_win(M.win)
+    if focus then vim.api.nvim_set_current_win(M.win) end
     return
   end
+  local prev_win = vim.api.nvim_get_current_win()
   local opts = config.get().ui
   vim.cmd(opts.side == "left" and "topleft vertical new" or "botright vertical new")
   M.win = vim.api.nvim_get_current_win()
@@ -261,6 +267,9 @@ function M.open()
   vim.wo[M.win].wrap = true
   M.apply_width()
   ensure_resize_autocmd()
+  if not focus and vim.api.nvim_win_is_valid(prev_win) then
+    vim.api.nvim_set_current_win(prev_win)
+  end
   local map = function(lhs, rhs)
     vim.keymap.set("n", lhs, rhs, { buffer = M.buf, silent = true })
   end
