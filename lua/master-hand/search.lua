@@ -26,6 +26,14 @@ local function rg_args(query)
   return args
 end
 
+local function rg_match_args(pattern)
+  local args = { "rg", "--vimgrep", "--no-heading", "--smart-case" }
+  vim.list_extend(args, ignored_args())
+  table.insert(args, "-e")
+  table.insert(args, pattern)
+  return args
+end
+
 local function parse_rg(res, limit)
   local out = {}
   if res.code ~= 0 and (res.stdout or "") == "" then return out end
@@ -54,6 +62,17 @@ function M.rg_async(root, query, limit, cb)
   limit = limit or 40
   local ok = pcall(vim.system, rg_args(query), { cwd = root, text = true, timeout = timeout_ms() }, function(res)
     vim.schedule(function() cb(parse_rg(res, limit)) end)
+  end)
+  if not ok then cb({}) end
+end
+
+function M.rg_matches_async(root, pattern, limit, cb)
+  if not pattern or pattern == "" then cb({}); return end
+  limit = limit or 100
+  local ok = pcall(vim.system, rg_match_args(pattern), { cwd = root, text = true, timeout = timeout_ms() }, function(res)
+    vim.schedule(function()
+      cb(parse_rg(res, limit))
+    end)
   end)
   if not ok then cb({}) end
 end

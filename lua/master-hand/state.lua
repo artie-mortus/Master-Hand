@@ -13,6 +13,7 @@ M.data = {
   suggestions = {},
   feedback = {},
   dismissed = {},
+  last_dismissed = nil,
   pending_actions = {},
   last_context = nil,
   last_command = nil,
@@ -43,6 +44,8 @@ end
 
 function M.set_suggestions(items)
   M.data.suggestions = items or {}
+  -- Undo-dismiss only makes sense within the suggestion set it came from.
+  M.data.last_dismissed = nil
 end
 
 function M.suggestion(index)

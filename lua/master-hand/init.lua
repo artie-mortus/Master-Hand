@@ -13,6 +13,7 @@ local providers = require("master-hand.providers")
 local auth = require("master-hand.auth")
 local agent = require("master-hand.agent")
 local git = require("master-hand.git")
+local testcmd = require("master-hand.testcmd")
 
 local M = {}
 local timer = nil
@@ -704,6 +705,104 @@ function M.search(query)
   ui.show_text("Master Hand Search", vim.inspect(hits))
 end
 
+local function quickfix_open(title, items)
+  vim.fn.setqflist({}, " ", { title = title, items = items })
+  pcall(vim.cmd, "copen")
+end
+
+local function root_file(root, file)
+  if not file or file == "" or file:match("^/") then return file end
+  return (root or vim.uv.cwd()) .. "/" .. file
+end
+
+function M.todo()
+  if vim.fn.executable("rg") ~= 1 then
+    vim.notify("rg required for :MHTodo", vim.log.levels.WARN)
+    return
+  end
+  local root = state.data.root or vim.uv.cwd()
+  search.rg_matches_async(root, "TODO|FIXME|HACK|XXX", config.get().context.max_search_results, function(matches)
+    if #matches == 0 then
+      vim.notify("no TODO/FIXME/HACK/XXX found")
+      return
+    end
+    local items = {}
+    for _, hit in ipairs(matches) do
+      table.insert(items, {
+        filename = root_file(root, hit.file),
+        lnum = hit.lnum or 1,
+        col = hit.col or 1,
+        text = hit.text or "",
+      })
+    end
+    quickfix_open("Master Hand TODOs", items)
+  end)
+end
+
+function M.changed()
+  local root = state.data.root or vim.uv.cwd()
+  git.changed_files_async(root, function(files)
+    if #(files or {}) == 0 then
+      vim.notify("working tree clean")
+      return
+    end
+    local items = {}
+    for _, item in ipairs(files) do
+      table.insert(items, {
+        filename = root_file(root, item.file),
+        lnum = 1,
+        text = vim.trim(item.status or ""),
+      })
+    end
+    quickfix_open("Master Hand Changed", items)
+  end)
+end
+
+function M.test()
+  local argv, err = testcmd.infer(state.data.root or vim.uv.cwd())
+  if not argv then
+    vim.notify(err or "no test setup detected", vim.log.levels.WARN)
+    return
+  end
+  M.run_command(argv)
+end
+
+local function feedback_label(id)
+  for _, s in ipairs(state.data.suggestions or {}) do
+    if s.id == id then return s.title or id end
+  end
+  local last = state.data.last_dismissed
+  if last and last.suggestion and last.suggestion.id == id then return last.suggestion.title or id end
+  return id
+end
+
+function M.history()
+  local feedback = state.data.feedback or {}
+  local edits = state.data.recent_edits or {}
+  if next(feedback) == nil and #edits == 0 then
+    vim.notify("no history yet")
+    return
+  end
+
+  local lines = { "Feedback" }
+  local counts = { accepted = 0, dismissed = 0, postponed = 0 }
+  local ids = vim.tbl_keys(feedback)
+  table.sort(ids)
+  for _, id in ipairs(ids) do
+    local action = feedback[id]
+    if counts[action] ~= nil then counts[action] = counts[action] + 1 end
+    table.insert(lines, string.format("%s  %s", action, feedback_label(id)))
+  end
+  table.insert(lines, string.format("summary: accepted=%d dismissed=%d postponed=%d", counts.accepted, counts.dismissed, counts.postponed))
+  table.insert(lines, "")
+  table.insert(lines, "Recent edits")
+  for _, edit in ipairs(edits) do
+    local when = edit.time and os.date("%H:%M", edit.time) or "??:??"
+    table.insert(lines, string.format("%s  %s  %s", when, edit.file or "", edit.line or ""))
+  end
+  ui.show_text("Master Hand History", table.concat(lines, "\n"))
+end
+
 function M.sync()
   agent.sync()
   ui.render()
@@ -745,6 +844,7 @@ local function apply_feedback(suggestion, action)
   if action == "dismissed" then
     for i, s in ipairs(state.data.suggestions) do
       if s.id == suggestion.id then
+        state.data.last_dismissed = { suggestion = s, index = i }
         table.remove(state.data.suggestions, i)
         break
       end
@@ -753,6 +853,22 @@ local function apply_feedback(suggestion, action)
   ui.render()
   vim.notify("Suggestion " .. action .. ": " .. suggestion.title)
   return true
+end
+
+function M.undo_dismiss()
+  local last = state.data.last_dismissed
+  if not (last and last.suggestion) then
+    vim.notify("nothing to restore")
+    return
+  end
+  local index = math.min(tonumber(last.index) or 1, #(state.data.suggestions or {}) + 1)
+  table.insert(state.data.suggestions, index, last.suggestion)
+  state.data.feedback[last.suggestion.id] = nil
+  state.data.dismissed[last.suggestion.id] = nil
+  state.data.last_dismissed = nil
+  save_state()
+  ui.render()
+  vim.notify("restored: " .. tostring(last.suggestion.title or last.suggestion.id))
 end
 
 function M.pick()

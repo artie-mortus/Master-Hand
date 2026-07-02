@@ -14,6 +14,7 @@ local search = require("master-hand.search")
 local index = require("master-hand.index")
 local git = require("master-hand.git")
 local health = require("master-hand.health")
+local testcmd = require("master-hand.testcmd")
 
 local function assert_eq(a, b, msg) assert(vim.deep_equal(a, b), (msg or "assert_eq") .. ": " .. vim.inspect(a) .. " ~= " .. vim.inspect(b)) end
 
@@ -664,6 +665,102 @@ end
 assert_eq(key_set(async_snap), key_set(sync_snap), "async snapshot has the same top-level keys as sync snapshot")
 assert(async_snap.repo_index.files_seen and async_snap.repo_index.files_seen > 0, "async snapshot builds the repo index without blocking git calls")
 assert_eq(state.data.last_context, async_snap, "async snapshot caches last_context for UI consumers")
+
+-- Feature batch 3: local utility commands and sidebar history.
+local infer_tmp = vim.fn.tempname()
+vim.fn.mkdir(infer_tmp, "p")
+vim.fn.writefile({ "[package]", 'name = "mh-test"' }, infer_tmp .. "/Cargo.toml")
+assert_eq(testcmd.infer(infer_tmp), { "cargo", "test" }, "testcmd detects Cargo.toml")
+vim.fn.delete(infer_tmp .. "/Cargo.toml")
+local inferred_empty, infer_empty_err = testcmd.infer(infer_tmp)
+assert(not inferred_empty and infer_empty_err:match("no test setup"), "testcmd reports missing setup")
+vim.fn.delete(infer_tmp, "rf")
+local repo_test_argv, repo_test_err = testcmd.infer(vim.fn.getcwd())
+assert(repo_test_argv and repo_test_argv[1], "testcmd detects repo test command: " .. tostring(repo_test_err))
+
+state.data.pending_actions = {}
+local original_infer = testcmd.infer
+testcmd.infer = function() return { "git", "status" } end
+config.setup({ storage = { enabled = false }, commands = { allowlist = { "git" } } })
+mh.test()
+local pending_tests = actions.list()
+assert_eq(#pending_tests, 1, ":MHTest queues inferred command")
+assert_eq(pending_tests[1].argv, { "git", "status" }, ":MHTest keeps argv command")
+actions.reject(pending_tests[1].id)
+testcmd.infer = function() return nil, "no test setup detected" end
+local notify_count = 0
+original_notify = vim.notify
+vim.notify = function(msg, level)
+  notify_count = notify_count + 1
+  assert(msg:match("no test setup"), ":MHTest nil path notifies inference error")
+  assert_eq(level, vim.log.levels.WARN, ":MHTest nil path warns")
+end
+mh.test()
+assert_eq(#actions.list(), 0, ":MHTest nil path does not queue action")
+vim.notify = original_notify
+testcmd.infer = original_infer
+config.setup({ storage = { enabled = false } })
+
+local original_changed_files_async = git.changed_files_async
+git.changed_files_async = function(_, cb)
+  cb({ { file = "lua/master-hand/init.lua", status = " M" }, { file = "README.md", status = "??" } })
+end
+state.data.root = vim.fn.getcwd()
+mh.changed()
+local qf = vim.fn.getqflist({ title = 1, items = 1 })
+assert_eq(qf.title, "Master Hand Changed", ":MHChanged quickfix title")
+assert_eq(#qf.items, 2, ":MHChanged populates quickfix")
+git.changed_files_async = original_changed_files_async
+
+local original_select = vim.ui.select
+local original_ui_show_text = ui.show_text
+local original_notify_batch3 = vim.notify
+state.data.feedback = {}
+state.data.dismissed = {}
+state.data.last_dismissed = nil
+state.set_suggestions({
+  schema.suggestion({ id = "undo-one", title = "Undo me" }),
+  schema.suggestion({ id = "undo-two", title = "Keep me" }),
+})
+local select_step = 0
+vim.ui.select = function(items, _, cb)
+  select_step = select_step + 1
+  if select_step == 1 then cb(items[1]) else cb("dismiss") end
+end
+mh.pick()
+assert_eq(#state.data.suggestions, 1, "dismiss removes suggestion")
+assert_eq(state.data.suggestions[1].id, "undo-two", "dismiss keeps later suggestion")
+mh.undo_dismiss()
+assert_eq(#state.data.suggestions, 2, "undo restores dismissed suggestion")
+assert_eq(state.data.suggestions[1].id, "undo-one", "undo restores at original index")
+assert_eq(state.data.feedback["undo-one"], nil, "undo clears feedback entry")
+local nothing_restore = false
+vim.notify = function(msg) if msg:match("nothing to restore") then nothing_restore = true end end
+mh.undo_dismiss()
+assert(nothing_restore, "second undo reports nothing to restore")
+assert_eq(#state.data.suggestions, 2, "second undo leaves suggestions unchanged")
+
+state.data.feedback = { ["hist-one"] = "accepted", ["undo-one"] = "dismissed" }
+state.data.recent_edits = { { file = "lua/master-hand/init.lua", line = "local x = 1", time = 3600 } }
+state.set_suggestions({ schema.suggestion({ id = "hist-one", title = "History title" }) })
+local history_title, history_text
+ui.show_text = function(title, text)
+  history_title = title
+  history_text = text
+end
+mh.history()
+assert_eq(history_title, "Master Hand History", ":MHHistory show_text title")
+assert(history_text:match("History title"), ":MHHistory resolves visible suggestion title")
+assert(history_text:match("accepted=1") and history_text:match("dismissed=1"), ":MHHistory summarizes feedback counts")
+state.data.feedback = {}
+state.data.recent_edits = {}
+local empty_history = false
+vim.notify = function(msg) if msg:match("no history yet") then empty_history = true end end
+mh.history()
+assert(empty_history, ":MHHistory empty state notifies")
+vim.ui.select = original_select
+ui.show_text = original_ui_show_text
+vim.notify = original_notify_batch3
 
 -- Agent handoff lifecycle: track handles, stop_all kills, natural exit untracks.
 local killed, dispatch_opts, exit_cb = {}, nil, nil

@@ -43,6 +43,10 @@ local commands = {
   MasterHandApproveSuggestion = { fn = function(opts) mh.approve_suggestion(opts.args) end, opts = { nargs = "?" }, aliases = { "MHApproveSuggestion", "MHSend" } },
   MasterHandSync = { fn = function() mh.sync() end, opts = {}, aliases = { "MHSync" } },
   MasterHandSearch = { fn = function(opts) mh.search(opts.args) end, opts = { nargs = "+" }, aliases = { "MHSearch" } },
+  MasterHandTodo = { fn = function() mh.todo() end, opts = {}, aliases = { "MHTodo" } },
+  MasterHandChanged = { fn = function() mh.changed() end, opts = {}, aliases = { "MHChanged" } },
+  MasterHandTest = { fn = function() mh.test() end, opts = {}, aliases = { "MHTest" } },
+  MasterHandHistory = { fn = function() mh.history() end, opts = {}, aliases = { "MHHistory" } },
 }
 
 for name, command in pairs(commands) do

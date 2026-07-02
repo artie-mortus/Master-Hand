@@ -146,6 +146,7 @@ local function lines()
     table.insert(out, "  v view selected details")
     table.insert(out, "  y yank selected suggestion prompt")
     table.insert(out, "  o open first referenced file")
+    table.insert(out, "  u undo dismiss")
     table.insert(out, "  r refresh suggestions")
     table.insert(out, "  q close sidebar")
     table.insert(out, "  1-9 jump to suggestion")
@@ -159,9 +160,9 @@ local function lines()
     table.insert(out, "")
   end
   if (config.get().agent or {}).enabled then
-    table.insert(out, "Keys: a approve/send  d dismiss  p postpone  r refresh  v view  y yank  o open  q close  1-9 jump  ? help")
+    table.insert(out, "Keys: a approve/send  d dismiss  p postpone  r refresh  v view  y yank  o open  u undo  q close  1-9 jump  ? help")
   else
-    table.insert(out, "Keys: a accept  d dismiss  p postpone  r refresh  v view  y yank  o open  q close  1-9 jump  ? help")
+    table.insert(out, "Keys: a accept  d dismiss  p postpone  r refresh  v view  y yank  o open  u undo  q close  1-9 jump  ? help")
   end
   return out
 end
@@ -245,6 +246,7 @@ function M.open()
   map("v", M.view_selected)
   map("y", function() require("master-hand").yank_suggestion_prompt() end)
   map("o", M.open_selected_file)
+  map("u", function() require("master-hand").undo_dismiss() end)
   map("?", function()
     M.show_help = not M.show_help
     M.render()

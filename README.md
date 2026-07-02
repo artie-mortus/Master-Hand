@@ -91,6 +91,8 @@ require("master-hand").setup({
 :MHAsk How does auth work?  " ask one repo-aware question
 :MHReview                   " review uncommitted changes
 :MHCommitMsg                " draft and yank a commit message
+:MHTodo                     " send TODO/FIXME/HACK/XXX matches to quickfix
+:MHTest                     " infer a test command and queue it for approval
 :MHGoal Fix login redirect  " set long-term direction
 :MHNext Update auth docs    " optionally pin short-term next step
 :MHModel                    " show active model config
@@ -109,6 +111,7 @@ Sidebar keys:
 | `v` | View details |
 | `y` | Yank selected suggestion prompt |
 | `o` | Open first referenced file |
+| `u` | Undo last dismissed suggestion |
 | `r` | Refresh suggestions |
 | `1-9` | Jump to suggestion number |
 | `?` | Toggle expanded help |
@@ -273,6 +276,10 @@ require("master-hand").setup({
 | `:MasterHandModelStatus` | `:MHModelStatus` | Test configured model connection |
 | `:MasterHandContext` | `:MHContext` | Show cached context snapshot |
 | `:MasterHandIndex` | `:MHIndex` | Show cached repo index |
+| `:MasterHandTodo` | `:MHTodo` | Send TODO/FIXME/HACK/XXX matches to quickfix |
+| `:MasterHandChanged` | `:MHChanged` | Send git changed files to quickfix |
+| `:MasterHandTest` | `:MHTest` | Infer a test command and queue it for approval |
+| `:MasterHandHistory` | `:MHHistory` | Show feedback and recent edit history |
 | `:MasterHandDiff [request]` | `:MHDiff [request]` | Prepare model-proposed diff for approval |
 | `:MasterHandApprove [id]` | `:MHApprove [id]` | Approve pending action |
 | `:MasterHandReject [id]` | `:MHReject [id]` | Reject pending action |
@@ -533,6 +540,7 @@ MasterHandKeys
 - Accepting a suggestion dispatches to an external agent unless `agent.enabled = false`.
 - Diffs must pass `git apply --check` before approval and before apply.
 - Commands use argv arrays, not shell strings.
+- `:MHTest` only queues the inferred command; it still passes the runner allowlist/blocklist and needs `:MHApprove`.
 - Model request bodies and auth headers travel over stdin, never argv — keys stay out of `ps` output and large contexts cannot hit the kernel's per-argument exec limit (E2BIG).
 - Provider spawn failures surface as sidebar errors instead of breaking the async suggestion flow.
 - Shell metacharacters and dangerous commands are blocked.
