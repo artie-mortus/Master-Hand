@@ -99,12 +99,21 @@ local function cli_command(model, prompt)
   if model.executable and model.executable ~= "" then cmd[1] = model.executable end
   local used_prompt = false
   for i, arg in ipairs(cmd) do
-    if type(arg) == "string" and arg:find("{prompt}", 1, true) then
-      cmd[i] = arg:gsub("{prompt}", prompt)
+    if arg == "$" then
+      -- "$" as a whole argv element is prompt shorthand, same as agent.command.
+      cmd[i] = prompt
+      used_prompt = true
+    elseif type(arg) == "string" and arg:find("{prompt}", 1, true) then
+      -- Function replacement keeps % in the prompt literal instead of being
+      -- read as a gsub capture escape.
+      cmd[i] = arg:gsub("{prompt}", function() return prompt end)
       used_prompt = true
     end
   end
-  return cmd, used_prompt and nil or prompt
+  -- `used_prompt and nil or prompt` would collapse to `prompt` (and-nil trap),
+  -- duplicating the prompt on stdin even when a placeholder already placed it.
+  if used_prompt then return cmd end
+  return cmd, prompt
 end
 
 local function decode_cli_response(res, timeout_ms, provider)

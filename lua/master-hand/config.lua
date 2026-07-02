@@ -31,7 +31,7 @@ M.defaults = {
     api_key_env = nil,
     api_key = nil,
     executable = nil,
-    command = nil, -- CLI provider argv template list; supports {prompt}; shell strings rejected
+    command = nil, -- CLI provider argv template list; "$" or {prompt} = prompt; shell strings rejected
     login_command = nil, -- login argv template list; shell strings rejected
     name = nil,
     timeout_ms = 60000,

@@ -295,6 +295,17 @@ content, perr = providers.complete({}, { provider = "none" })
 assert(not content and perr:match("disabled"), "provider none disables model calls")
 content, perr = providers.complete({ { role = "user", content = "hi" } }, { provider = "cli", command = "my-ai-cli run {prompt}" })
 assert(not content and perr:match("argv table"), "provider command strings rejected")
+vim.system = function(argv_arg, opts_arg)
+  cli_call = { argv = argv_arg, opts = opts_arg }
+  return { wait = function() return { code = 0, signal = 0, stdout = "cli ok\n", stderr = "" } end }
+end
+content, perr = providers.complete({ { role = "user", content = "hi" } }, { provider = "cli", command = { "my-cli", "run", "$" } })
+assert_eq(content, "cli ok", "cli provider accepts $ prompt shorthand")
+assert(cli_call.argv[3]:match("user:\nhi"), "$ argv element expands to the model prompt")
+assert_eq(cli_call.opts.stdin, nil, "$ counts as prompt placement; prompt not duplicated on stdin")
+content, perr = providers.complete({ { role = "user", content = "50% done" } }, { provider = "cli", command = { "my-cli", "run", "{prompt}" } })
+assert(cli_call.argv[3]:match("50%% done"), "% in prompt stays literal through {prompt} substitution")
+vim.system = original_system
 local bad_login_argv, bad_login_err = auth.login_command({ provider = "codex", login_command = "codex login" })
 assert(not bad_login_argv and bad_login_err:match("argv table"), "auth login_command strings rejected")
 

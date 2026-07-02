@@ -235,13 +235,13 @@ For custom subscription CLIs, configure argv without shell strings:
 require("master-hand").setup({
   model = {
     provider = "cli",
-    command = { "my-ai-cli", "run", "{prompt}" },
+    command = { "my-ai-cli", "run", "$" }, -- "$" or {prompt} = prompt
     login_command = { "my-ai-cli", "login" },
   },
 })
 ```
 
-`command` and `login_command` must be argv tables. Shell command strings are rejected instead of split.
+`command` and `login_command` must be argv tables. Shell command strings are rejected instead of split. An element that is exactly `$` expands to the prompt, same as `{prompt}`; if neither appears, the prompt is sent on stdin.
 
 ### OpenAI-compatible API
 
