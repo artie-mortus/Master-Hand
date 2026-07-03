@@ -257,6 +257,11 @@ provider, so new models appear without a plugin update. Choose
 `(type model name manually)` for free-form input; fetch failures (missing
 key, offline) fall back to input automatically.
 
+Tab completion uses the same live model lists: the second argument after an
+API provider (or `model=` next to `provider=`) completes provider model ids,
+cached per session and fetched in the background — the first Tab on a cold
+cache warms it, the next Tab completes.
+
 Runtime switching examples: >vim
   :MHModel                     " interactive picker
   :MHModel show                " print current config

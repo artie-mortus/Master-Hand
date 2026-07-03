@@ -219,6 +219,7 @@ local function pick_model_from_list(provider)
       pick_model_name_input(provider)
       return
     end
+    require("master-hand.complete").set_models_cache(provider, names)
     local manual = "(type model name manually)"
     local current_name = current_provider_label() == provider and (config.get().model or {}).name or nil
     local items = { manual }

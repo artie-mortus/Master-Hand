@@ -1,5 +1,6 @@
 -- Command-line completion for :MHModel / :MHAuth. Position-aware, never blocks:
--- installed ollama model names come from a session cache refreshed in the background.
+-- installed ollama model names and API-provider model lists come from session
+-- caches refreshed in the background.
 local providers = require("master-hand.providers")
 
 local M = {}
@@ -64,6 +65,63 @@ local function ollama_complete(arglead)
   return complete_from(M._ollama_cache, arglead)
 end
 
+-- Session caches of API-provider model ids, keyed by picker label; populated
+-- asynchronously from the provider's model-list endpoint (see providers.list_models),
+-- so newly released models complete without a plugin update. First Tab on a cold
+-- cache kicks off the fetch and returns nothing; the next Tab completes.
+M._models_cache = {}
+local models_refreshed = {}
+local models_inflight = {}
+
+-- Fetch defaults per picker label; auth.key fills in the default key env.
+local model_probes = {
+  anthropic = { provider = "anthropic" },
+  openrouter = { provider = "openrouter" },
+  openai = { provider = "openai_compatible" },
+  openai_compatible = { provider = "openai_compatible" },
+  ["ollama-cloud"] = { provider = "ollama", endpoint = "https://ollama.com/api/chat" },
+}
+
+local function probe_model_for(provider)
+  local probe = vim.deepcopy(model_probes[provider])
+  if not probe then return nil end
+  -- Reuse the live config's endpoint/key env when it points at the same provider,
+  -- so custom openai_compatible deployments list their own models.
+  local model = require("master-hand.config").get().model or {}
+  if model.provider == probe.provider then
+    probe.endpoint = model.endpoint or probe.endpoint
+    probe.api_key_env = model.api_key_env
+  end
+  return probe
+end
+
+-- Test/picker seam: seed a provider's model cache directly.
+function M.set_models_cache(provider, names)
+  M._models_cache[provider] = names or {}
+  models_refreshed[provider] = true
+end
+
+function M.refresh_models_cache(provider, force)
+  local probe = probe_model_for(provider)
+  if not probe or models_inflight[provider] then return end
+  if models_refreshed[provider] and not force and #(M._models_cache[provider] or {}) > 0 then return end
+  models_inflight[provider] = true
+  models_refreshed[provider] = true
+  providers.list_models(probe, function(names)
+    M._models_cache[provider] = names or {}
+    models_inflight[provider] = nil
+  end)
+end
+
+local function models_complete(provider, arglead)
+  local cached = M._models_cache[provider] or {}
+  if #cached == 0 then
+    M.refresh_models_cache(provider)
+    return {}
+  end
+  return complete_from(cached, arglead)
+end
+
 -- Positional args already completed before the word under the cursor.
 local function positional_context(arglead, cmdline)
   local parts = vim.split(cmdline or "", "%s+", { trimempty = true })
@@ -90,13 +148,38 @@ local function complete_positional(prev, arglead)
   if first == "ollama" and pos == 2 then
     return ollama_complete(arglead)
   end
+  if model_probes[first] and pos == 2 then
+    return models_complete(first, arglead)
+  end
   return {}
+end
+
+-- Provider label governing a `model=` completion: an explicit provider= in the
+-- command line wins, else the active config.
+local function kv_model_provider(cmdline)
+  local explicit = (cmdline or ""):match("provider=(%S+)")
+  if explicit then return explicit end
+  local model = require("master-hand.config").get().model or {}
+  if model.provider == "ollama" then
+    if model.endpoint and model.endpoint:match("ollama%.com") then return "ollama-cloud" end
+    return "ollama"
+  end
+  if model_probes[model.provider] then return model.provider end
+  return nil
 end
 
 function M.model_complete(arglead, cmdline, _)
   if arglead:find("=", 1, true) then
     local key, val = arglead:match("^([^=]+)=(.*)$")
     local values = key and kv_values[key]
+    if key == "model" then
+      local provider = kv_model_provider(cmdline)
+      if provider == "ollama" then
+        values = ollama_complete(val)
+      else
+        values = provider and models_complete(provider, val) or {}
+      end
+    end
     if not values then return {} end
     local out = {}
     for _, v in ipairs(values) do

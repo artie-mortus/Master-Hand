@@ -783,7 +783,19 @@ assert_eq(completion.model_complete("endpoint=x", ":MHModel endpoint=x", 19), {}
 completion.set_ollama_cache({ "qwen3-coder:latest", "llama3:latest" })
 assert_eq(completion.model_complete("qw", ":MHModel ollama qw", 19), { "qwen3-coder:latest" }, "ollama second arg uses injected cache")
 assert_eq(completion.model_complete("qw", ":MHModel fixed ollama qw", 25), { "qwen3-coder:latest" }, "fixed recurses into ollama model completion")
-assert_eq(completion.model_complete("", ":MHModel openai ", 16), {}, "second arg for non-ollama provider has no positional completion")
+-- API provider second arg completes from the live-fetched model cache.
+local orig_list_models_fn = providers.list_models
+local list_probe_calls = {}
+providers.list_models = function(probe, cb)
+  table.insert(list_probe_calls, probe.provider)
+  cb(nil, "offline")
+end
+assert_eq(completion.model_complete("", ":MHModel openai ", 16), {}, "cold model cache completes nothing and kicks off background refresh")
+assert_eq(list_probe_calls[1], "openai_compatible", "cold cache refresh probes the provider model list")
+providers.list_models = orig_list_models_fn
+completion.set_models_cache("anthropic", { "claude-sonnet-4-5", "claude-opus-4-6" })
+assert_eq(completion.model_complete("claude-s", ":MHModel anthropic claude-s", 27), { "claude-sonnet-4-5" }, "anthropic second arg completes cached model ids")
+assert_eq(completion.model_complete("model=claude-o", ":MHModel provider=anthropic model=claude-o", 43), { "model=claude-opus-4-6" }, "model= completes model ids using provider= from cmdline")
 
 -- parse_ollama_names ranks coder/code/qwen first and drops the header row.
 local ollama_names = providers.parse_ollama_names(table.concat({

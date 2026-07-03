@@ -407,8 +407,11 @@ released models appear automatically without a plugin update. Pick
 fall back to free-form input.
 Use `:MHModel show` to print the active config without opening the picker. Tab
 completion is context-aware — it completes provider names and `key=` values
-(`provider=`, `selection=`, `cloud_policy=`), and installed Ollama model names as
-the second argument after `ollama`.
+(`provider=`, `selection=`, `cloud_policy=`), installed Ollama model names as the
+second argument after `ollama`, and live provider model ids as the second argument
+after an API provider (also for `model=` next to a `provider=`). Model lists are
+cached per session and fetched in the background: the first Tab on a cold cache
+returns nothing and warms it, the next Tab completes.
 
 ```vim
 :MHModel                         " open interactive model picker
