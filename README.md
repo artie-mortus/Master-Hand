@@ -45,13 +45,21 @@ lazy.nvim:
   opts = {
     proactivity = "passive",
     model = { provider = "auto" },  -- or "none", "ollama", ranked = { ... }; see Models
+    -- "Agent handoff": when you accept a suggestion (`a` in the sidebar or
+    -- :MHSend), Master Hand builds a prompt from that suggestion and hands it
+    -- to an external coding agent. Nothing is dispatched without approval.
     agent = {
-      enabled = true,
-      adapter = "auto",  -- "pi", "codex", "tmux", "zellij", "terminal"
+      enabled = true,             -- false = feedback-only, never dispatch
+      adapter = "auto",           -- or "pi", "codex", "tmux", "zellij", "terminal"
+      -- Or replace the adapter with your own argv command. An element that is
+      -- exactly "$" is replaced with the generated prompt ({prompt} works too):
+      -- command = { "my-agent", "run", "$" },
     },
   },
 }
 ```
+
+Agent handoff and the `$` placeholder are covered in detail in the **Agent handoff** section below.
 
 Packer.nvim:
 
