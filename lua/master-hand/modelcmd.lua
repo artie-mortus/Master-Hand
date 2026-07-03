@@ -211,24 +211,51 @@ local function probe_model_for(provider)
   return probe
 end
 
+local function format_token_count(n)
+  if not n then return nil end
+  if n >= 1000000 then return string.format("%gM", n / 1000000) end
+  if n >= 1000 then return string.format("%dK", math.floor(n / 1000)) end
+  return tostring(n)
+end
+
+-- One picker line per model: id plus whatever models.dev metadata is present
+-- (context window, thinking support, $in/$out per Mtok). Direct-endpoint fallback
+-- items carry only the id.
+local function model_item_label(item)
+  local parts = { item.id }
+  local ctx = format_token_count(item.context)
+  if ctx then table.insert(parts, ctx .. " ctx") end
+  if item.reasoning then table.insert(parts, "think") end
+  if item.cost_input and item.cost_output then
+    table.insert(parts, string.format("$%.4g/$%.4g", item.cost_input, item.cost_output))
+  end
+  return table.concat(parts, " · ")
+end
+
 local function pick_model_from_list(provider)
   vim.notify("Master Hand: fetching " .. provider .. " model list…")
-  providers.list_models(probe_model_for(provider), function(names, err)
-    if not names or #names == 0 then
+  providers.list_models(probe_model_for(provider), function(items, err)
+    if not items or #items == 0 then
       if err then vim.notify("Master Hand: could not list " .. provider .. " models (" .. tostring(err) .. "); enter a name", vim.log.levels.WARN) end
       pick_model_name_input(provider)
       return
     end
-    require("master-hand.complete").set_models_cache(provider, names)
+    local ids, label_for = {}, {}
+    for _, item in ipairs(items) do
+      table.insert(ids, item.id)
+      label_for[item.id] = model_item_label(item)
+    end
+    require("master-hand.complete").set_models_cache(provider, ids)
     local manual = "(type model name manually)"
     local current_name = current_provider_label() == provider and (config.get().model or {}).name or nil
-    local items = { manual }
-    vim.list_extend(items, names)
-    vim.ui.select(items, {
+    local choices = { manual }
+    vim.list_extend(choices, ids)
+    vim.ui.select(choices, {
       prompt = provider .. " model",
-      format_item = function(item)
-        if item == current_name then return item .. "  (current)" end
-        return item
+      format_item = function(id)
+        local label = label_for[id] or id
+        if id == current_name then return label .. "  (current)" end
+        return label
       end,
     }, function(choice)
       if not choice then notify_current_model(); return end

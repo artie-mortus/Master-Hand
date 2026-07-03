@@ -399,12 +399,15 @@ require("master-hand").setup({
 ### Runtime model switching
 
 Run bare `:MHModel` to open an interactive picker: choose a provider, then pick a
-model. For local Ollama the list comes from installed models; for API providers
-(Anthropic, OpenAI, OpenRouter, Ollama Cloud, custom OpenAI-compatible endpoints)
-the list is fetched live from the provider's model-list endpoint, so newly
-released models appear automatically without a plugin update. Pick
-`(type model name manually)` — or let the fetch fail (no API key, offline) — to
-fall back to free-form input.
+model. For local Ollama the list comes from installed models. For API providers
+the list is fetched live, so newly released models appear automatically without a
+plugin update: the primary source is the [models.dev](https://models.dev) catalog
+(keyless, covers Anthropic/OpenAI/OpenRouter, includes context window, thinking
+support, and $/Mtok pricing shown in the picker); when models.dev is unreachable
+or does not cover the provider (Ollama Cloud, custom OpenAI-compatible endpoints),
+the provider's own model-list endpoint is used instead. Pick
+`(type model name manually)` — or let the fetch fail entirely — to fall back to
+free-form input.
 Use `:MHModel show` to print the active config without opening the picker. Tab
 completion is context-aware — it completes provider names and `key=` values
 (`provider=`, `selection=`, `cloud_policy=`), installed Ollama model names as the

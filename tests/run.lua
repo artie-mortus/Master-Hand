@@ -289,38 +289,92 @@ assert_eq(providers.parse_model_ids({ models = { { name = "gpt-oss:120b" } } })[
 assert_eq(providers.parse_model_ids({ data = {} }), nil, "parse_model_ids returns nil for empty list")
 assert_eq(providers.parse_model_ids("nope"), nil, "parse_model_ids returns nil for junk")
 
--- list_models fetches live model ids via curl GET; stubbed here
-local list_cmd = nil
+-- parse_models_dev maps catalog entries to metadata items, newest release first
+local dev_catalog = {
+  anthropic = {
+    models = {
+      ["claude-x"] = { id = "claude-x", reasoning = true, limit = { context = 1000000, output = 128000 }, cost = { input = 5, output = 25 }, release_date = "2026-01-01" },
+      ["claude-y"] = { release_date = "2025-01-01" },
+    },
+  },
+}
+local dev_items = providers.parse_models_dev(dev_catalog, "anthropic")
+assert_eq(dev_items[1].id, "claude-x", "parse_models_dev sorts newest release first")
+assert_eq(dev_items[1].context, 1000000, "parse_models_dev maps context window")
+assert_eq(dev_items[1].cost_output, 25, "parse_models_dev maps output cost")
+assert(dev_items[1].reasoning, "parse_models_dev maps reasoning flag")
+assert_eq(dev_items[2].id, "claude-y", "parse_models_dev keys missing an id fall back to the map key")
+assert_eq(providers.parse_models_dev(dev_catalog, "nope"), nil, "parse_models_dev returns nil for unknown provider")
+
+-- list_models: models.dev catalog is the primary source (keyless), stubbed here
+providers._reset_models_dev_cache()
+local list_cmds = {}
 vim.system = function(argv_arg, opts_arg, cb_arg)
-  list_cmd = { argv = argv_arg, opts = opts_arg }
-  cb_arg({ code = 0, signal = 0, stdout = '{"data":[{"id":"claude-x"},{"id":"claude-y"}]}', stderr = "" })
+  table.insert(list_cmds, { argv = argv_arg, opts = opts_arg })
+  cb_arg({ code = 0, signal = 0, stdout = vim.json.encode(dev_catalog), stderr = "" })
   return { pid = 789 }
 end
-local listed_names, listed_err
-providers.list_models({ provider = "anthropic", api_key = "sekrit" }, function(names, lerr)
-  listed_names, listed_err = names or false, lerr
+local listed_items, listed_err
+providers.list_models({ provider = "anthropic" }, function(items, lerr)
+  listed_items, listed_err = items or false, lerr
 end)
-vim.wait(2000, function() return listed_names ~= nil end)
-assert_eq(listed_names[1], "claude-x", "list_models returns anthropic model ids")
-assert_eq(listed_err, nil, "successful list_models has nil error")
-assert(vim.tbl_contains(list_cmd.argv, "https://api.anthropic.com/v1/models?limit=1000"), "list_models hits anthropic models endpoint")
-assert(not vim.tbl_contains(list_cmd.argv, "-X"), "list_models uses GET")
-assert(list_cmd.opts.stdin:match("x%-api%-key: sekrit"), "list_models sends key via stdin config, not argv")
+vim.wait(2000, function() return listed_items ~= nil end)
+assert_eq(listed_items[1].id, "claude-x", "list_models serves models.dev metadata items without an api key")
+assert_eq(listed_err, nil, "successful models.dev list has nil error")
+assert(vim.tbl_contains(list_cmds[1].argv, "https://models.dev/api.json"), "list_models fetches the models.dev catalog")
+assert(not vim.tbl_contains(list_cmds[1].argv, "-X"), "models.dev fetch uses GET")
+
+-- second provider reuses the cached catalog: no extra fetch
+listed_items = nil
+providers.list_models({ provider = "openai_compatible" }, function(items, lerr)
+  listed_items, listed_err = items or false, lerr
+end)
+vim.wait(2000, function() return listed_items ~= nil end)
+assert(listed_items == false and #list_cmds == 2, "uncovered models.dev provider falls back to the direct endpoint without refetching the catalog")
 vim.system = original_system
 
-listed_names, listed_err = nil, nil
-providers.list_models({ provider = "anthropic", api_key_env = "MASTER_HAND_TEST_MISSING_KEY" }, function(names, lerr)
-  listed_names, listed_err = names or false, lerr
+-- models.dev unreachable: anthropic falls back to its own endpoint (key required)
+providers._reset_models_dev_cache()
+list_cmds = {}
+vim.system = function(argv_arg, opts_arg, cb_arg)
+  table.insert(list_cmds, { argv = argv_arg, opts = opts_arg })
+  if #list_cmds == 1 then
+    cb_arg({ code = 6, signal = 0, stdout = "", stderr = "could not resolve host" })
+  else
+    cb_arg({ code = 0, signal = 0, stdout = '{"data":[{"id":"claude-z"}]}', stderr = "" })
+  end
+  return { pid = 790 }
+end
+listed_items, listed_err = nil, nil
+providers.list_models({ provider = "anthropic", api_key = "sekrit" }, function(items, lerr)
+  listed_items, listed_err = items or false, lerr
 end)
-vim.wait(2000, function() return listed_names ~= nil end)
-assert(listed_names == false and listed_err:match("api key missing"), "list_models requires anthropic key")
+vim.wait(2000, function() return listed_items ~= nil end)
+assert_eq(listed_items[1].id, "claude-z", "direct endpoint fallback returns ids when models.dev is unreachable")
+assert(vim.tbl_contains(list_cmds[2].argv, "https://api.anthropic.com/v1/models?limit=1000"), "fallback hits the provider model endpoint")
+assert(list_cmds[2].opts.stdin:match("x%-api%-key: sekrit"), "fallback sends key via stdin config, not argv")
+vim.system = original_system
 
-listed_names, listed_err = nil, nil
-providers.list_models({ provider = "codex" }, function(names, lerr)
-  listed_names, listed_err = names or false, lerr
+providers._reset_models_dev_cache()
+vim.system = function(argv_arg, opts_arg, cb_arg)
+  cb_arg({ code = 6, signal = 0, stdout = "", stderr = "could not resolve host" })
+  return { pid = 791 }
+end
+listed_items, listed_err = nil, nil
+providers.list_models({ provider = "anthropic", api_key_env = "MASTER_HAND_TEST_MISSING_KEY" }, function(items, lerr)
+  listed_items, listed_err = items or false, lerr
 end)
-vim.wait(2000, function() return listed_names ~= nil end)
-assert(listed_names == false and listed_err:match("not supported"), "list_models rejects unsupported providers")
+vim.wait(2000, function() return listed_items ~= nil end)
+assert(listed_items == false and listed_err:match("api key missing"), "fallback without models.dev still requires the provider key")
+vim.system = original_system
+providers._reset_models_dev_cache()
+
+listed_items, listed_err = nil, nil
+providers.list_models({ provider = "codex" }, function(items, lerr)
+  listed_items, listed_err = items or false, lerr
+end)
+vim.wait(2000, function() return listed_items ~= nil end)
+assert(listed_items == false and listed_err:match("not supported"), "list_models rejects unsupported providers")
 
 content, perr = providers.complete({}, { provider = "anthropic", name = "claude-sonnet-4-5", api_key_env = "MASTER_HAND_TEST_MISSING_KEY" })
 assert(not content and perr:match("api key missing"), "anthropic requires api key")
@@ -484,7 +538,12 @@ assert_eq(config.get().model.api_key_env, "OPENROUTER_API_KEY", ":MHModel sets a
 
 -- bare :MHModel picker: provider choice -> live-fetched model list -> selection applied
 local orig_list_models = providers.list_models
-providers.list_models = function(_, cb) cb({ "claude-pick-me", "claude-other" }) end
+providers.list_models = function(_, cb)
+  cb({
+    { id = "claude-pick-me", context = 1000000, reasoning = true, cost_input = 5, cost_output = 25 },
+    { id = "claude-other" },
+  })
+end
 local orig_ui_select = vim.ui.select
 vim.ui.select = function(items, _, on_choice)
   if type(items[1]) == "table" then

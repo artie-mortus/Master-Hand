@@ -268,12 +268,10 @@ end
 
 local list_models_timeout_ms = 8000
 
--- Async list of available model names for an API provider, fetched live from the
--- provider's model-list endpoint so newly released models show up without a plugin
--- update. cb(names_or_nil, err) runs on the main loop; callers fall back to manual
--- input when names is nil.
-function M.list_models(model, cb)
-  model = model or {}
+-- Direct fetch from the provider's own model-list endpoint. Fallback path when
+-- models.dev is unreachable or does not cover the provider; returns bare ids with
+-- no metadata. cb(items_or_nil, err) on the main loop.
+local function list_models_direct(model, cb)
   local provider = model.provider
   local key = auth.key(model)
   local url, headers
@@ -300,8 +298,95 @@ function M.list_models(model, cb)
   end
   get_json_async(url, headers, list_models_timeout_ms, function(decoded, err)
     if not decoded then cb(nil, err); return end
-    local names = M.parse_model_ids(decoded)
-    cb(names, names == nil and "provider returned no model list" or nil)
+    local ids = M.parse_model_ids(decoded)
+    if not ids then cb(nil, "provider returned no model list"); return end
+    local items = {}
+    for _, id in ipairs(ids) do table.insert(items, { id = id }) end
+    cb(items)
+  end)
+end
+
+-- models.dev provider id for a Master Hand model config, or nil when the provider
+-- is not covered there (custom endpoints, Ollama Cloud) and only the direct
+-- endpoint fetch applies.
+local function models_dev_provider_id(model)
+  local provider = model.provider
+  if provider == "anthropic" then return "anthropic" end
+  if provider == "openrouter" then return "openrouter" end
+  if provider == "openai_compatible" and (not model.endpoint or model.endpoint:match("api%.openai%.com")) then
+    return "openai"
+  end
+  return nil
+end
+
+-- Session cache of the models.dev catalog; one fetch covers every provider.
+-- Failures are not cached so a later attempt can retry.
+local models_dev = { catalog = nil, err = nil, done = false, pending = nil }
+
+function M._reset_models_dev_cache()
+  models_dev = { catalog = nil, err = nil, done = false, pending = nil }
+end
+
+local function fetch_models_dev(cb)
+  if models_dev.done then cb(models_dev.catalog, models_dev.err); return end
+  if models_dev.pending then table.insert(models_dev.pending, cb); return end
+  models_dev.pending = { cb }
+  get_json_async("https://models.dev/api.json", {}, list_models_timeout_ms, function(decoded, err)
+    models_dev.done = decoded ~= nil
+    models_dev.catalog, models_dev.err = decoded, err
+    local pending = models_dev.pending
+    models_dev.pending = nil
+    for _, fn in ipairs(pending) do fn(decoded, err) end
+  end)
+end
+
+-- Extract one provider's models from a models.dev catalog into metadata items,
+-- newest release first. Returns nil when the provider or its models are absent.
+function M.parse_models_dev(catalog, provider_id)
+  local provider = type(catalog) == "table" and catalog[provider_id] or nil
+  local models = type(provider) == "table" and provider.models or nil
+  if type(models) ~= "table" then return nil end
+  local items = {}
+  for id, m in pairs(models) do
+    if type(m) == "table" then
+      local limit = type(m.limit) == "table" and m.limit or {}
+      local cost = type(m.cost) == "table" and m.cost or {}
+      table.insert(items, {
+        id = type(m.id) == "string" and m.id or id,
+        context = tonumber(limit.context),
+        max_output = tonumber(limit.output),
+        reasoning = m.reasoning == true,
+        cost_input = tonumber(cost.input),
+        cost_output = tonumber(cost.output),
+        release_date = type(m.release_date) == "string" and m.release_date or nil,
+      })
+    end
+  end
+  if #items == 0 then return nil end
+  table.sort(items, function(a, b)
+    if (a.release_date or "") ~= (b.release_date or "") then return (a.release_date or "") > (b.release_date or "") end
+    return a.id < b.id
+  end)
+  return items
+end
+
+-- Async list of available models for an API provider. Primary source is the
+-- models.dev catalog (keyless, one fetch for all providers, carries context/cost/
+-- reasoning metadata); the provider's own model-list endpoint is the fallback.
+-- cb(items_or_nil, err) on the main loop; each item is at least { id = ... }.
+function M.list_models(model, cb)
+  model = model or {}
+  local dev_id = models_dev_provider_id(model)
+  if not dev_id then
+    list_models_direct(model, cb)
+    return
+  end
+  fetch_models_dev(function(catalog, dev_err)
+    local items = catalog and M.parse_models_dev(catalog, dev_id) or nil
+    if items then cb(items); return end
+    list_models_direct(model, function(direct_items, direct_err)
+      cb(direct_items, direct_items == nil and (direct_err or dev_err) or nil)
+    end)
   end)
 end
 

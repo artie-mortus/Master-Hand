@@ -251,9 +251,12 @@ preferring coder/code/Qwen models, and degrades to local heuristics when no
 model is reachable.
 
 Bare `:MHModel` opens an interactive picker. Ollama lists installed models;
-API providers (Anthropic, OpenAI, OpenRouter, Ollama Cloud, custom
-OpenAI-compatible endpoints) fetch their current model list live from the
-provider, so new models appear without a plugin update. Choose
+API providers fetch their current model list live, so new models appear
+without a plugin update. The primary source is the models.dev catalog
+(keyless; includes context window, thinking support, and $/Mtok pricing
+shown in the picker); the provider's own model-list endpoint is the
+fallback when models.dev is unreachable or does not cover the provider
+(Ollama Cloud, custom OpenAI-compatible endpoints). Choose
 `(type model name manually)` for free-form input; fetch failures (missing
 key, offline) fall back to input automatically.
 

@@ -107,8 +107,10 @@ function M.refresh_models_cache(provider, force)
   if models_refreshed[provider] and not force and #(M._models_cache[provider] or {}) > 0 then return end
   models_inflight[provider] = true
   models_refreshed[provider] = true
-  providers.list_models(probe, function(names)
-    M._models_cache[provider] = names or {}
+  providers.list_models(probe, function(items)
+    local ids = {}
+    for _, item in ipairs(items or {}) do table.insert(ids, item.id) end
+    M._models_cache[provider] = ids
     models_inflight[provider] = nil
   end)
 end
