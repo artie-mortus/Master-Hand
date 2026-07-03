@@ -390,7 +390,7 @@ require("master-hand").setup({
     ranked = {
       { provider = "ollama", name = "qwen3-coder:latest", rank = 70, is_local = true },
       { provider = "ollama-cloud", name = "gpt-oss:120b", rank = 90 },
-      { provider = "openrouter", name = "anthropic/claude-3.5-sonnet", rank = 95, api_key_env = "OPENROUTER_API_KEY" },
+      { provider = "openrouter", name = "anthropic/claude-sonnet-4.5", rank = 95, api_key_env = "OPENROUTER_API_KEY" },
     },
   },
 })
@@ -420,8 +420,8 @@ the second argument after `ollama`.
 :MHModel claude                  " use logged-in Claude subscription CLI
 :MHModel gemini                  " use logged-in Gemini CLI
 :MHModel openai gpt-4.1-mini
-:MHModel openrouter anthropic/claude-3.5-sonnet
-:MHModel anthropic claude-sonnet-4-20250514
+:MHModel openrouter anthropic/claude-sonnet-4.5
+:MHModel anthropic claude-sonnet-4-5
 ```
 
 Advanced key/value form:

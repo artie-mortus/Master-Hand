@@ -256,7 +256,7 @@ Runtime switching examples: >vim
   :MHModel none                " disable model calls
   :MHModel ollama qwen3-coder:latest
   :MHModel codex               " logged-in subscription CLI
-  :MHModel openrouter anthropic/claude-3.5-sonnet
+  :MHModel openrouter anthropic/claude-sonnet-4.5
 <
 `:MHModel` and `:MHAuth` change the current session only; put persistent
 defaults in `setup()`. Ranked local/cloud routing is configured with
