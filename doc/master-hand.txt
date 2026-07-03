@@ -256,7 +256,9 @@ without a plugin update. The primary source is the models.dev catalog
 (keyless; includes context window, thinking support, and $/Mtok pricing
 shown in the picker); the provider's own model-list endpoint is the
 fallback when models.dev is unreachable or does not cover the provider
-(Ollama Cloud, custom OpenAI-compatible endpoints). Choose
+(Ollama Cloud, custom OpenAI-compatible endpoints). The catalog is cached
+to disk (`stdpath("cache")/master-hand/models-dev.json`, 24h TTL) and the
+cached copy is served when offline. Choose
 `(type model name manually)` for free-form input; fetch failures (missing
 key, offline) fall back to input automatically.
 

@@ -405,7 +405,10 @@ plugin update: the primary source is the [models.dev](https://models.dev) catalo
 (keyless, covers Anthropic/OpenAI/OpenRouter, includes context window, thinking
 support, and $/Mtok pricing shown in the picker); when models.dev is unreachable
 or does not cover the provider (Ollama Cloud, custom OpenAI-compatible endpoints),
-the provider's own model-list endpoint is used instead. Pick
+the provider's own model-list endpoint is used instead. The catalog is cached to
+disk (`stdpath("cache")/master-hand/models-dev.json`): a copy younger than 24h is
+used without any network request, and a stale copy is served when the fetch
+fails, so the picker keeps working offline. Pick
 `(type model name manually)` — or let the fetch fail entirely — to fall back to
 free-form input.
 Use `:MHModel show` to print the active config without opening the picker. Tab

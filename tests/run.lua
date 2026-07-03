@@ -307,6 +307,8 @@ assert_eq(dev_items[2].id, "claude-y", "parse_models_dev keys missing an id fall
 assert_eq(providers.parse_models_dev(dev_catalog, "nope"), nil, "parse_models_dev returns nil for unknown provider")
 
 -- list_models: models.dev catalog is the primary source (keyless), stubbed here
+local models_dev_cache_file = vim.fn.tempname() .. "-models-dev.json"
+providers.models_dev_cache_file = models_dev_cache_file
 providers._reset_models_dev_cache()
 local list_cmds = {}
 vim.system = function(argv_arg, opts_arg, cb_arg)
@@ -333,7 +335,48 @@ vim.wait(2000, function() return listed_items ~= nil end)
 assert(listed_items == false and #list_cmds == 2, "uncovered models.dev provider falls back to the direct endpoint without refetching the catalog")
 vim.system = original_system
 
--- models.dev unreachable: anthropic falls back to its own endpoint (key required)
+-- successful fetch persists the catalog to disk
+local cache_wrapper = vim.json.decode(table.concat(vim.fn.readfile(models_dev_cache_file), "\n"))
+assert(type(cache_wrapper.catalog.anthropic) == "table" and tonumber(cache_wrapper.fetched_at), "models.dev catalog is cached to disk with a timestamp")
+
+-- offline with a fresh disk cache: served from disk, no network attempt at all
+providers._reset_models_dev_cache()
+list_cmds = {}
+vim.system = function(argv_arg, opts_arg, cb_arg)
+  table.insert(list_cmds, { argv = argv_arg })
+  cb_arg({ code = 6, signal = 0, stdout = "", stderr = "could not resolve host" })
+  return { pid = 792 }
+end
+listed_items, listed_err = nil, nil
+providers.list_models({ provider = "anthropic" }, function(items, lerr)
+  listed_items, listed_err = items or false, lerr
+end)
+vim.wait(2000, function() return listed_items ~= nil end)
+assert_eq(listed_items[1].id, "claude-x", "fresh disk cache serves the catalog offline")
+assert_eq(#list_cmds, 0, "fresh disk cache skips the network entirely")
+vim.system = original_system
+
+-- offline with a stale disk cache: fetch attempted, stale copy served on failure
+vim.fn.writefile({ vim.json.encode({ fetched_at = os.time() - 2 * 24 * 60 * 60, catalog = dev_catalog }) }, models_dev_cache_file)
+providers._reset_models_dev_cache()
+list_cmds = {}
+vim.system = function(argv_arg, opts_arg, cb_arg)
+  table.insert(list_cmds, { argv = argv_arg })
+  cb_arg({ code = 6, signal = 0, stdout = "", stderr = "could not resolve host" })
+  return { pid = 793 }
+end
+listed_items, listed_err = nil, nil
+providers.list_models({ provider = "anthropic" }, function(items, lerr)
+  listed_items, listed_err = items or false, lerr
+end)
+vim.wait(2000, function() return listed_items ~= nil end)
+assert_eq(listed_items[1].id, "claude-x", "stale disk cache serves the catalog when the fetch fails")
+assert_eq(listed_err, nil, "stale-cache fallback is not an error")
+assert_eq(#list_cmds, 1, "stale disk cache still attempts a refresh first")
+vim.system = original_system
+
+-- models.dev unreachable and no disk cache: anthropic falls back to its own endpoint (key required)
+vim.fn.delete(models_dev_cache_file)
 providers._reset_models_dev_cache()
 list_cmds = {}
 vim.system = function(argv_arg, opts_arg, cb_arg)
@@ -375,6 +418,9 @@ providers.list_models({ provider = "codex" }, function(items, lerr)
 end)
 vim.wait(2000, function() return listed_items ~= nil end)
 assert(listed_items == false and listed_err:match("not supported"), "list_models rejects unsupported providers")
+vim.fn.delete(models_dev_cache_file)
+providers.models_dev_cache_file = nil
+providers._reset_models_dev_cache()
 
 content, perr = providers.complete({}, { provider = "anthropic", name = "claude-sonnet-4-5", api_key_env = "MASTER_HAND_TEST_MISSING_KEY" })
 assert(not content and perr:match("api key missing"), "anthropic requires api key")

@@ -320,18 +320,57 @@ local function models_dev_provider_id(model)
 end
 
 -- Session cache of the models.dev catalog; one fetch covers every provider.
--- Failures are not cached so a later attempt can retry.
+-- Failures are not cached in memory so a later attempt can retry.
 local models_dev = { catalog = nil, err = nil, done = false, pending = nil }
 
 function M._reset_models_dev_cache()
   models_dev = { catalog = nil, err = nil, done = false, pending = nil }
 end
 
+-- The catalog is also persisted to disk so model lists work offline: a fresh
+-- copy (younger than the TTL) skips the network entirely, and a stale copy is
+-- served when the fetch fails.
+local models_dev_cache_ttl_s = 24 * 60 * 60
+
+-- Test seam: override the on-disk cache location.
+M.models_dev_cache_file = nil
+
+local function models_dev_cache_path()
+  return M.models_dev_cache_file or (vim.fn.stdpath("cache") .. "/master-hand/models-dev.json")
+end
+
+local function read_models_dev_cache()
+  local ok, lines = pcall(vim.fn.readfile, models_dev_cache_path())
+  if not ok then return nil end
+  local decoded_ok, wrapper = pcall(vim.json.decode, table.concat(lines, "\n"))
+  if not decoded_ok or type(wrapper) ~= "table" or type(wrapper.catalog) ~= "table" then return nil end
+  return wrapper.catalog, tonumber(wrapper.fetched_at)
+end
+
+local function write_models_dev_cache(catalog)
+  local path = models_dev_cache_path()
+  pcall(vim.fn.mkdir, vim.fn.fnamemodify(path, ":h"), "p")
+  local ok, encoded = pcall(vim.json.encode, { fetched_at = os.time(), catalog = catalog })
+  if ok then pcall(vim.fn.writefile, { encoded }, path) end
+end
+
 local function fetch_models_dev(cb)
   if models_dev.done then cb(models_dev.catalog, models_dev.err); return end
   if models_dev.pending then table.insert(models_dev.pending, cb); return end
+  local cached, fetched_at = read_models_dev_cache()
+  if cached and fetched_at and (os.time() - fetched_at) < models_dev_cache_ttl_s then
+    models_dev.done, models_dev.catalog = true, cached
+    cb(cached)
+    return
+  end
   models_dev.pending = { cb }
   get_json_async("https://models.dev/api.json", {}, list_models_timeout_ms, function(decoded, err)
+    if decoded then
+      write_models_dev_cache(decoded)
+    elseif cached then
+      -- Offline or fetch failure: serve the stale disk copy rather than nothing.
+      decoded, err = cached, nil
+    end
     models_dev.done = decoded ~= nil
     models_dev.catalog, models_dev.err = decoded, err
     local pending = models_dev.pending
