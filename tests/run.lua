@@ -283,9 +283,9 @@ assert(vim.tbl_contains(cli_call.argv, "--no-session"), "Pi model provider is ep
 assert_eq(perr, nil, "successful Pi provider call has nil error")
 vim.system = original_system
 
-content, perr = providers.complete({}, { provider = "anthropic", name = "claude-sonnet-4-20250514", api_key_env = "MASTER_HAND_TEST_MISSING_KEY" })
+content, perr = providers.complete({}, { provider = "anthropic", name = "claude-sonnet-4-5", api_key_env = "MASTER_HAND_TEST_MISSING_KEY" })
 assert(not content and perr:match("api key missing"), "anthropic requires api key")
-content, perr = providers.complete({}, { provider = "openrouter", name = "anthropic/claude-3.5-sonnet", api_key_env = "MASTER_HAND_TEST_MISSING_KEY" })
+content, perr = providers.complete({}, { provider = "openrouter", name = "anthropic/claude-sonnet-4.5", api_key_env = "MASTER_HAND_TEST_MISSING_KEY" })
 assert(not content and perr:match("openrouter api key missing"), "openrouter requires api key")
 vim.env.MASTER_HAND_TEST_OPENROUTER_KEY = "mh-secret"
 assert_eq(auth.key({ provider = "openrouter", api_key_env = "MASTER_HAND_TEST_OPENROUTER_KEY" }), "mh-secret", "auth reads provider key env")
@@ -400,9 +400,9 @@ mh.model({ "auto" })
 assert_eq(config.get().model.provider, "auto", ":MHModel auto sets provider")
 assert_eq(config.get().model.name, nil, ":MHModel auto clears stale model name")
 assert_eq(config.get().model.endpoint, nil, ":MHModel auto clears stale endpoint")
-mh.model({ "openrouter", "anthropic/claude-3.5-sonnet" })
+mh.model({ "openrouter", "anthropic/claude-sonnet-4.5" })
 assert_eq(config.get().model.provider, "openrouter", ":MHModel openrouter sets provider")
-assert_eq(config.get().model.name, "anthropic/claude-3.5-sonnet", ":MHModel openrouter sets model")
+assert_eq(config.get().model.name, "anthropic/claude-sonnet-4.5", ":MHModel openrouter sets model")
 assert_eq(config.get().model.api_key_env, "OPENROUTER_API_KEY", ":MHModel openrouter sets default api env")
 mh.auth({ "openai", "env:MASTER_HAND_TEST_OPENAI_KEY" })
 assert_eq(config.get().model.provider, "openai_compatible", ":MHAuth can select provider")
@@ -438,9 +438,9 @@ mh.auth({ "codex", "login" })
 assert_eq(login_argv, { "codex", "login" }, ":MHAuth login runs provider login command")
 assert(not termopen_called, ":MHAuth login runs in background, no Neovim terminal window")
 vim.system, vim.fn.termopen = original_login_system, original_termopen
-mh.model({ "provider=openrouter", "model=anthropic/claude-3.5-sonnet", "api_key_env=OPENROUTER_API_KEY" })
+mh.model({ "provider=openrouter", "model=anthropic/claude-sonnet-4.5", "api_key_env=OPENROUTER_API_KEY" })
 assert_eq(config.get().model.provider, "openrouter", ":MHModel key=value sets provider")
-assert_eq(config.get().model.name, "anthropic/claude-3.5-sonnet", ":MHModel model= maps to name")
+assert_eq(config.get().model.name, "anthropic/claude-sonnet-4.5", ":MHModel model= maps to name")
 assert_eq(config.get().model.api_key_env, "OPENROUTER_API_KEY", ":MHModel sets api key env")
 
 state.data.long_term_goal = "Reset long"
