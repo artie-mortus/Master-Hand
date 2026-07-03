@@ -61,6 +61,21 @@ local function post_json_async(url, body, headers, timeout_ms, cb)
   if not proc then vim.schedule(function() cb(nil, spawn_err) end) end
 end
 
+-- GET variant; headers still travel over --config stdin so keys stay out of argv.
+local function get_json_async(url, headers, timeout_ms, cb)
+  local cmd = { "curl", "-sS", url, "--config", "-" }
+  local lines = {}
+  for _, header in ipairs(headers or {}) do
+    table.insert(lines, string.format('header = "%s"', config_escape(header)))
+  end
+  local stdin = #lines > 0 and (table.concat(lines, "\n") .. "\n") or "\n"
+  local proc, spawn_err = spawn(cmd, { text = true, stdin = stdin, timeout = timeout_ms }, function(res)
+    local decoded, err = decode_response(res, timeout_ms)
+    vim.schedule(function() cb(decoded, err) end)
+  end)
+  if not proc then vim.schedule(function() cb(nil, spawn_err) end) end
+end
+
 local account_cli_commands = {
   codex = { "codex", "exec", "{prompt}" },
   claude = { "claude", "-p", "{prompt}" },
@@ -235,6 +250,59 @@ function M.list_ollama_models(cb)
     end)
   end)
   if not proc then vim.schedule(function() cb(nil) end) end
+end
+
+-- Extract model ids from a provider model-list response. Anthropic, OpenAI, and
+-- OpenRouter return {data = {{id = ...}, ...}}; Ollama's /api/tags returns
+-- {models = {{name = ...}, ...}}. Returns nil when nothing usable is present.
+function M.parse_model_ids(decoded)
+  local items = type(decoded) == "table" and (decoded.data or decoded.models) or nil
+  if type(items) ~= "table" then return nil end
+  local names = {}
+  for _, item in ipairs(items) do
+    local id = type(item) == "table" and (item.id or item.name) or nil
+    if type(id) == "string" and id ~= "" then table.insert(names, id) end
+  end
+  return #names > 0 and names or nil
+end
+
+local list_models_timeout_ms = 8000
+
+-- Async list of available model names for an API provider, fetched live from the
+-- provider's model-list endpoint so newly released models show up without a plugin
+-- update. cb(names_or_nil, err) runs on the main loop; callers fall back to manual
+-- input when names is nil.
+function M.list_models(model, cb)
+  model = model or {}
+  local provider = model.provider
+  local key = auth.key(model)
+  local url, headers
+  if provider == "anthropic" then
+    if not key then cb(nil, "anthropic api key missing: set model.api_key_env"); return end
+    url = "https://api.anthropic.com/v1/models?limit=1000"
+    headers = { "x-api-key: " .. key, "anthropic-version: 2023-06-01" }
+  elseif provider == "openrouter" then
+    -- OpenRouter's model list is public; the key is optional here.
+    url = "https://openrouter.ai/api/v1/models"
+    headers = key and { "Authorization: Bearer " .. key } or {}
+  elseif provider == "openai_compatible" then
+    local chat = model.endpoint or "https://api.openai.com/v1/chat/completions"
+    url = chat:gsub("/chat/completions/?$", "/models")
+    if url == chat then cb(nil, "cannot derive models endpoint from " .. chat); return end
+    headers = key and { "Authorization: Bearer " .. key } or {}
+  elseif provider == "ollama" and model.endpoint and model.endpoint:match("ollama%.com") then
+    if not key then cb(nil, "ollama cloud api key missing: set model.api_key_env"); return end
+    url = "https://ollama.com/api/tags"
+    headers = { "Authorization: Bearer " .. key }
+  else
+    cb(nil, "model listing not supported for provider " .. tostring(provider))
+    return
+  end
+  get_json_async(url, headers, list_models_timeout_ms, function(decoded, err)
+    if not decoded then cb(nil, err); return end
+    local names = M.parse_model_ids(decoded)
+    cb(names, names == nil and "provider returned no model list" or nil)
+  end)
 end
 
 local function local_ollama_model()

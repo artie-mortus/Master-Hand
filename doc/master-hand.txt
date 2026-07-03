@@ -250,6 +250,13 @@ With `provider = "auto"` Master Hand uses local Ollama when available,
 preferring coder/code/Qwen models, and degrades to local heuristics when no
 model is reachable.
 
+Bare `:MHModel` opens an interactive picker. Ollama lists installed models;
+API providers (Anthropic, OpenAI, OpenRouter, Ollama Cloud, custom
+OpenAI-compatible endpoints) fetch their current model list live from the
+provider, so new models appear without a plugin update. Choose
+`(type model name manually)` for free-form input; fetch failures (missing
+key, offline) fall back to input automatically.
+
 Runtime switching examples: >vim
   :MHModel                     " interactive picker
   :MHModel show                " print current config

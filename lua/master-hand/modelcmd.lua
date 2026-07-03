@@ -180,11 +180,60 @@ local input_providers = {
   cli = true,
 }
 
+-- API providers whose available models can be fetched live from the provider's
+-- model-list endpoint, so the picker always shows current models.
+local listable_providers = {
+  ["ollama-cloud"] = true,
+  openai = true,
+  anthropic = true,
+  openrouter = true,
+  openai_compatible = true,
+}
+
 local function pick_model_name_input(provider)
   local default = current_provider_label() == provider and (config.get().model or {}).name or ""
   vim.ui.input({ prompt = "Model name (empty = default): ", default = default }, function(input)
     -- Empty or cancelled input applies the provider only.
     if not input or input == "" then apply_model({ provider }) else apply_model({ provider, input }) end
+  end)
+end
+
+-- Model table used only to fetch the provider's model list: reuse the live config
+-- when the picker choice matches the active provider (keeps custom endpoints and
+-- key envs), otherwise the provider's defaults.
+local function probe_model_for(provider)
+  if current_provider_label() == provider then return vim.deepcopy(config.get().model or {}) end
+  local update = apply_model_defaults({ provider = provider })
+  local probe = {}
+  for k, v in pairs(update) do
+    if v ~= vim.NIL then probe[k] = v end
+  end
+  return probe
+end
+
+local function pick_model_from_list(provider)
+  vim.notify("Master Hand: fetching " .. provider .. " model list…")
+  providers.list_models(probe_model_for(provider), function(names, err)
+    if not names or #names == 0 then
+      if err then vim.notify("Master Hand: could not list " .. provider .. " models (" .. tostring(err) .. "); enter a name", vim.log.levels.WARN) end
+      pick_model_name_input(provider)
+      return
+    end
+    local manual = "(type model name manually)"
+    local current_name = current_provider_label() == provider and (config.get().model or {}).name or nil
+    local items = { manual }
+    vim.list_extend(items, names)
+    vim.ui.select(items, {
+      prompt = provider .. " model",
+      format_item = function(item)
+        if item == current_name then return item .. "  (current)" end
+        return item
+      end,
+    }, function(choice)
+      if not choice then notify_current_model(); return end
+      if choice == manual then pick_model_name_input(provider); return end
+      apply_model({ provider, choice })
+    end)
   end)
 end
 
@@ -209,6 +258,8 @@ end
 local function on_provider_chosen(provider)
   if provider == "ollama" then
     pick_ollama_model()
+  elseif listable_providers[provider] then
+    pick_model_from_list(provider)
   elseif input_providers[provider] then
     pick_model_name_input(provider)
   else

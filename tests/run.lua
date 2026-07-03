@@ -283,6 +283,45 @@ assert(vim.tbl_contains(cli_call.argv, "--no-session"), "Pi model provider is ep
 assert_eq(perr, nil, "successful Pi provider call has nil error")
 vim.system = original_system
 
+-- parse_model_ids handles both {data={{id=...}}} and ollama-tags {models={{name=...}}} shapes
+assert_eq(providers.parse_model_ids({ data = { { id = "claude-a" }, { id = "claude-b" } } })[2], "claude-b", "parse_model_ids reads data[].id")
+assert_eq(providers.parse_model_ids({ models = { { name = "gpt-oss:120b" } } })[1], "gpt-oss:120b", "parse_model_ids reads models[].name")
+assert_eq(providers.parse_model_ids({ data = {} }), nil, "parse_model_ids returns nil for empty list")
+assert_eq(providers.parse_model_ids("nope"), nil, "parse_model_ids returns nil for junk")
+
+-- list_models fetches live model ids via curl GET; stubbed here
+local list_cmd = nil
+vim.system = function(argv_arg, opts_arg, cb_arg)
+  list_cmd = { argv = argv_arg, opts = opts_arg }
+  cb_arg({ code = 0, signal = 0, stdout = '{"data":[{"id":"claude-x"},{"id":"claude-y"}]}', stderr = "" })
+  return { pid = 789 }
+end
+local listed_names, listed_err
+providers.list_models({ provider = "anthropic", api_key = "sekrit" }, function(names, lerr)
+  listed_names, listed_err = names or false, lerr
+end)
+vim.wait(2000, function() return listed_names ~= nil end)
+assert_eq(listed_names[1], "claude-x", "list_models returns anthropic model ids")
+assert_eq(listed_err, nil, "successful list_models has nil error")
+assert(vim.tbl_contains(list_cmd.argv, "https://api.anthropic.com/v1/models?limit=1000"), "list_models hits anthropic models endpoint")
+assert(not vim.tbl_contains(list_cmd.argv, "-X"), "list_models uses GET")
+assert(list_cmd.opts.stdin:match("x%-api%-key: sekrit"), "list_models sends key via stdin config, not argv")
+vim.system = original_system
+
+listed_names, listed_err = nil, nil
+providers.list_models({ provider = "anthropic", api_key_env = "MASTER_HAND_TEST_MISSING_KEY" }, function(names, lerr)
+  listed_names, listed_err = names or false, lerr
+end)
+vim.wait(2000, function() return listed_names ~= nil end)
+assert(listed_names == false and listed_err:match("api key missing"), "list_models requires anthropic key")
+
+listed_names, listed_err = nil, nil
+providers.list_models({ provider = "codex" }, function(names, lerr)
+  listed_names, listed_err = names or false, lerr
+end)
+vim.wait(2000, function() return listed_names ~= nil end)
+assert(listed_names == false and listed_err:match("not supported"), "list_models rejects unsupported providers")
+
 content, perr = providers.complete({}, { provider = "anthropic", name = "claude-sonnet-4-5", api_key_env = "MASTER_HAND_TEST_MISSING_KEY" })
 assert(not content and perr:match("api key missing"), "anthropic requires api key")
 content, perr = providers.complete({}, { provider = "openrouter", name = "anthropic/claude-sonnet-4.5", api_key_env = "MASTER_HAND_TEST_MISSING_KEY" })
@@ -442,6 +481,27 @@ mh.model({ "provider=openrouter", "model=anthropic/claude-sonnet-4.5", "api_key_
 assert_eq(config.get().model.provider, "openrouter", ":MHModel key=value sets provider")
 assert_eq(config.get().model.name, "anthropic/claude-sonnet-4.5", ":MHModel model= maps to name")
 assert_eq(config.get().model.api_key_env, "OPENROUTER_API_KEY", ":MHModel sets api key env")
+
+-- bare :MHModel picker: provider choice -> live-fetched model list -> selection applied
+local orig_list_models = providers.list_models
+providers.list_models = function(_, cb) cb({ "claude-pick-me", "claude-other" }) end
+local orig_ui_select = vim.ui.select
+vim.ui.select = function(items, _, on_choice)
+  if type(items[1]) == "table" then
+    for _, item in ipairs(items) do
+      if item.value == "anthropic" then on_choice(item); return end
+    end
+  else
+    assert_eq(items[1], "(type model name manually)", "model list picker offers manual entry escape hatch")
+    assert(vim.tbl_contains(items, "claude-pick-me"), "model list picker shows fetched model ids")
+    on_choice("claude-pick-me")
+  end
+end
+mh.model({})
+assert_eq(config.get().model.provider, "anthropic", "picker sets provider via live model list flow")
+assert_eq(config.get().model.name, "claude-pick-me", "picker applies model chosen from fetched list")
+providers.list_models = orig_list_models
+vim.ui.select = orig_ui_select
 
 state.data.long_term_goal = "Reset long"
 state.data.long_term_goal_source = "user"
