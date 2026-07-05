@@ -76,9 +76,11 @@ local function apply_highlights(buf)
       line_hl(buf, lnum, "MasterHandPending")
     elseif line:match("^Keys:") then
       line_hl(buf, lnum, "MasterHandKeys")
-    elseif line:match("^root:") or line:match("^branch:") or line:match("^short:") or line:match("^long:") or line:match("^buffers=") or line:match("^No context") then
+    elseif line:match("^%S.* · ") or line:match("^No context") then
       line_hl(buf, lnum, "MasterHandContext")
-    elseif line:match("^  short:") or line:match("^  long:") then
+    elseif line:match("^  next:") then
+      line_hl(buf, lnum, "MasterHandNext")
+    elseif line:match("^  direction:") then
       line_hl(buf, lnum, "MasterHandContext")
     elseif line:match("^   .+") then
       line_hl(buf, lnum, "MasterHandReason")
@@ -124,15 +126,12 @@ local function lines()
     table.insert(out, (frames[state.data.loading_frame] or frames[1]) .. " " .. (state.data.loading_message or "Loading..."))
   end
   table.insert(out, "")
-  if state.data.short_term_goal or state.data.long_term_goal then
-    table.insert(out, "Steering")
-    table.insert(out, "  Next step (short-term):")
-    table.insert(out, "    " .. (state.data.short_term_goal or state.data.goal or "none") .. " (" .. (state.data.short_term_goal_source or state.data.goal_source or "inferred") .. ")")
-    table.insert(out, "  Direction (long-term):")
-    table.insert(out, "    " .. (state.data.long_term_goal or "none") .. " (" .. (state.data.long_term_goal_source or "inferred") .. ")")
-    table.insert(out, "")
-  end
+  table.insert(out, "Steering")
+  table.insert(out, "  next: " .. (state.data.short_term_goal or state.data.goal or "none") .. " (" .. (state.data.short_term_goal_source or state.data.goal_source or "inferred") .. ")")
+  table.insert(out, "  direction: " .. (state.data.long_term_goal or "none") .. " (" .. (state.data.long_term_goal_source or "inferred") .. ")")
+  table.insert(out, "")
   table.insert(out, "Suggestions")
+  table.insert(out, "")
   for i, s in ipairs(state.data.suggestions) do
     table.insert(out, string.format("%d. %s", i, one_line(s.title)))
     table.insert(out, "   " .. one_line(s.reason))
@@ -142,15 +141,18 @@ local function lines()
     table.insert(out, "   next: " .. one_line(s.next_action))
     table.insert(out, "")
   end
-  table.insert(out, "Pending approvals")
-  for _, a in ipairs(actions.list()) do
-    table.insert(out, string.format("- %s [%s] %s", a.id, a.status, one_line(a.title or a.type)))
+  local pending = actions.list()
+  if #pending > 0 then
+    table.insert(out, "Pending approvals")
+    for _, a in ipairs(pending) do
+      table.insert(out, string.format("- %s [%s] %s", a.id, a.status, one_line(a.title or a.type)))
+    end
+    table.insert(out, "")
   end
   if state.data.last_command then
-    table.insert(out, "")
     table.insert(out, "Last command: exit " .. state.data.last_command.code)
+    table.insert(out, "")
   end
-  table.insert(out, "")
   if M.show_help then
     table.insert(out, "Help")
     table.insert(out, "  a accept/send selected suggestion")
