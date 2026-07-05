@@ -486,6 +486,7 @@ for _, sug in ipairs(state.data.suggestions) do
   if sug.title == "Object wrapped suggestion" then found_wrapped = true end
 end
 assert(found_wrapped, "provider JSON object suggestions list is unwrapped")
+require("master-hand.suggestions").clear_reply_cache()
 providers.complete = function() return vim.json.encode({ title = "plain object" }) end
 require("master-hand.suggestions").generate()
 local found_malformed = false
@@ -830,28 +831,26 @@ end
 require("master-hand").open()
 assert(state.data.loading, ":MH shows loading state while model runs")
 assert(vim.wait(2000, function() return #state.data.suggestions > 0 end), ":MH shows local suggestions from async quick snapshot while model runs")
-assert(vim.wait(10000, function() return #async_calls == 1 end), ":MH scans project then starts async goal inference")
-assert(async_calls[1].messages[1].content:match("Infer steering intent"), ":MH starts async goal inference")
-assert(state.data.last_context.repo_index and state.data.last_context.repo_index.files_seen > 0, ":MH async path scans project before model goal inference")
-async_calls[1].cb(vim.json.encode({ long_term_goal = "Async long goal", short_term_goal = "Async short goal", confidence = 0.9 }))
-assert(state.data.loading, "loading continues while async suggestions run")
-assert(#async_calls == 2, ":MH starts async model suggestions after goal inference")
-async_calls[2].cb("[]")
+assert(vim.wait(10000, function() return #async_calls == 1 end), ":MH scans project then starts one combined model call")
+assert(async_calls[1].messages[1].content:match("Do two things in one reply"), ":MH combined call covers goal inference and suggestions")
+assert(state.data.last_context.repo_index and state.data.last_context.repo_index.files_seen > 0, ":MH async path scans project before the model call")
+async_calls[1].cb('{"long_term_goal":"Async long goal","short_term_goal":"Async short goal","confidence":0.9,"suggestions":[]}')
+assert(#async_calls == 1, "goal and suggestions share a single model call")
 assert(not state.data.loading, "loading stops after async model finishes")
 assert_eq(state.data.short_term_goal, "Async short goal", "async path refines short-term goal")
 vim.system = waitfree_system
 require("master-hand").close()
 
+require("master-hand.suggestions").clear_reply_cache()
 providers.complete = function() return nil, "boom" end
 require("master-hand").setup({ proactivity = "passive", storage = { enabled = false }, model = { provider = "auto" } })
 require("master-hand.suggestions").generate()
 for _, sug in ipairs(state.data.suggestions) do assert(sug.id ~= "provider-error", "auto provider failures stay hidden") end
 
+require("master-hand.suggestions").clear_reply_cache()
 providers.complete = function(messages)
-  if messages[1].content:match("Infer steering intent") then
-    return vim.json.encode({ long_term_goal = "Model inferred long goal", short_term_goal = "Model inferred short goal", confidence = 0.9 })
-  end
-  return "[]"
+  assert(messages[1].content:match("Do two things in one reply"), "generate uses the combined prompt")
+  return '{"long_term_goal":"Model inferred long goal","short_term_goal":"Model inferred short goal","confidence":0.9,"suggestions":[]}'
 end
 require("master-hand").setup({ proactivity = "passive", storage = { enabled = false } })
 require("master-hand.suggestions").generate()
@@ -1204,5 +1203,39 @@ assert(has_sug(hotspot, "diagnostics-hotspot"), "diagnostics-hotspot fires on a 
 assert_eq(find_sug(hotspot, "diagnostics-hotspot").files, { "a.lua" }, "diagnostics-hotspot points at the noisy file")
 assert(not has_sug(suggestions.local_suggestions(base_snap({ changed_files = { "a.lua" }, diagnostics = { errors = 0, warnings = 2, info = 0, hints = 0, files = { ["a.lua"] = { warnings = 2 } } } })), "diagnostics-hotspot"), "diagnostics-hotspot stays quiet below the warning threshold")
 assert(not has_sug(suggestions.local_suggestions(base_snap({ changed_files = { "a.lua" }, diagnostics = { errors = 0, warnings = 5, info = 0, hints = 0, files = { ["b.lua"] = { warnings = 5 } } } })), "diagnostics-hotspot"), "diagnostics-hotspot ignores warnings in unchanged files")
+
+-- Combined model call: one round-trip serves goal + suggestions, cached by context.
+config.setup({ storage = { enabled = false }, model = { provider = "openai_compatible", endpoint = "http://example.invalid", name = "x" } })
+state.data.dismissed = {}
+state.data.long_term_goal = nil
+state.data.long_term_goal_source = "inferred"
+state.data.short_term_goal = nil
+state.data.short_term_goal_source = "inferred"
+suggestions.clear_reply_cache()
+local model_calls = 0
+local orig_complete = providers.complete
+providers.complete = function()
+  model_calls = model_calls + 1
+  return '{"long_term_goal":"ship v1","short_term_goal":"add cache tests","confidence":0.9,"suggestions":[{"title":"Model idea","reason":"from model","files":[],"confidence":0.7,"next_action":"do it","action_type":"advice"}]}', nil
+end
+local combined_out = suggestions.generate({ mode = "suggest" })
+assert_eq(model_calls, 1, "combined generate makes exactly one model call")
+assert_eq(state.data.long_term_goal, "ship v1", "combined reply updates long-term goal")
+assert_eq(state.data.short_term_goal, "add cache tests", "combined reply updates short-term goal")
+local has_model_item = false
+for _, s in ipairs(combined_out) do
+  if s.title == "Model idea" then has_model_item = true end
+end
+assert(has_model_item, "combined reply suggestions merged into output")
+suggestions.generate({ mode = "suggest" })
+assert_eq(model_calls, 1, "unchanged context reuses cached model reply")
+assert_eq(state.data.long_term_goal, "ship v1", "cache hit still applies the model goal")
+suggestions.generate({ mode = "plan" })
+assert_eq(model_calls, 2, "different mode busts the reply cache")
+suggestions.clear_reply_cache()
+suggestions.generate({ mode = "plan" })
+assert_eq(model_calls, 3, "clearing the cache forces a fresh model call")
+providers.complete = orig_complete
+config.setup({ storage = { enabled = false } })
 
 print("master-hand tests ok")

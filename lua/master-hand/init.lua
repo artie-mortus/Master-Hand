@@ -570,6 +570,7 @@ function M.reset(what)
     state.set_suggestions({})
     state.data.dismissed = {}
     state.data.last_dismissed = nil
+    suggestions.clear_reply_cache()
   end
   if what == "all" then
     state.data.feedback = {}

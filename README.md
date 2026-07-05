@@ -369,6 +369,8 @@ Goal steering:
 
 With `provider = "auto"`, Master Hand uses local Ollama when available, preferring coder/code/Qwen models. If no model is reachable, local heuristic suggestions still work. Use `provider = "none"` to disable model calls.
 
+Each suggestion refresh makes at most **one** model call: goal inference and suggestions share a single combined prompt. The last reply is cached against the exact request context, so refreshes with an unchanged repo (same files, diff, diagnostics, goals) reuse it without another round-trip — auto-refresh in `advisory` mode no longer re-bills you for identical context. `:MHReset suggestions` clears the cache and forces a fresh call.
+
 ### Ranked routing
 
 Ranked model routing uses a cloud model as the router. Master Hand sends a tiny candidate-selection prompt to `ranking_model` (or the highest-ranked cloud candidate), then runs the chosen local or cloud model. This lets a cheap cloud model decide when a higher-tier model is worth using.

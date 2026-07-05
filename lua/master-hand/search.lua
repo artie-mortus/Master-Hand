@@ -18,7 +18,9 @@ local function ignored_args()
 end
 
 local function rg_args(query)
-  local args = { "rg", "--line-number", "--column", "--no-heading", "--smart-case", "--max-count", "5" }
+  -- --sort=path keeps hit order (and thus the truncated hit set) identical
+  -- across runs; unsorted rg walks files in parallel, nondeterministically.
+  local args = { "rg", "--line-number", "--column", "--no-heading", "--smart-case", "--sort", "path", "--max-count", "5" }
   vim.list_extend(args, ignored_args())
   -- -e keeps a query starting with "-" from being parsed as an rg flag.
   table.insert(args, "-e")

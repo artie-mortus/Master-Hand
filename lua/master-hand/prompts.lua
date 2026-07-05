@@ -37,10 +37,12 @@ local function state_goal(snap, kind)
   return snap.short_term_goal or snap.goal
 end
 
-function M.suggestions(snap, mode, local_suggestions)
+-- One call covers goal inference and suggestions; keeping them separate would
+-- send the same repo context and code excerpts to the model twice per refresh.
+function M.combined(snap, mode, local_suggestions)
   local payload = vim.json.encode({ mode = mode or "suggest", context = snap, local_suggestions = local_suggestions or {} })
   return {
-    { role = "system", content = "You are Master Hand, a Neovim coding assistant. First review local_suggestions, then inspect provided repo context and code excerpts. Steer every suggestion by context.short_term_goal as the immediate next step and context.long_term_goal as the broader direction; only deviate for safety/correctness. Return only JSON array of suggestions with title, reason, files, confidence, next_action, action_type. Act as an assistant: never claim to edit files or run commands directly; use proposed_edit or command only as suggestions requiring approval." },
+    { role = "system", content = "You are Master Hand, a Neovim coding assistant. Do two things in one reply. First, infer steering intent, not a hard goal: maintain long_term_goal as the user/project direction and short_term_goal as the immediate repo-aware next objective informed by long_term_goal; if either goal's source is user, preserve it exactly and infer only the missing/non-user side. Second, review local_suggestions, then inspect the provided repo context and code excerpts, and produce refined suggestions steered by short_term_goal and long_term_goal; only deviate for safety/correctness. Return only a JSON object with keys long_term_goal, short_term_goal, confidence, and suggestions, where suggestions is an array of objects with title, reason, files, confidence, next_action, action_type. Act as an assistant: never claim to edit files or run commands directly; use proposed_edit or command only as suggestions requiring approval." },
     { role = "user", content = payload },
   }
 end
@@ -76,13 +78,6 @@ function M.explain(diag, snippet, meta)
   return {
     { role = "system", content = system },
     { role = "user", content = vim.json.encode({ diagnostic = diag, snippet = snippet, meta = meta }) },
-  }
-end
-
-function M.goal(snap)
-  return {
-    { role = "system", content = "You are Master Hand, a Neovim coding assistant. Infer steering intent, not a hard goal. Maintain long_term_goal as user/project direction and short_term_goal as immediate repo-aware next objective informed by long_term_goal. If either goal source is user, preserve it exactly and infer only the missing/non-user side. Return only JSON object with long_term_goal, short_term_goal, confidence. Do not suggest edits or commands." },
-    { role = "user", content = vim.json.encode({ context = snap }) },
   }
 end
 

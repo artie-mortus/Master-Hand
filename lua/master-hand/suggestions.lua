@@ -143,26 +143,35 @@ local function apply_model_goal(snap, content)
   return snap
 end
 
-local function should_infer_model_goal(snap, opts)
-  if opts and opts.skip_model then return false end
-  if (config.get().model or {}).provider == "none" then return false end
-  return not (snap.long_term_goal_source == "user" and snap.short_term_goal_source == "user")
+-- Last model reply, keyed by the exact request payload: an identical request
+-- would get an essentially identical reply, so auto-refreshes with unchanged
+-- context reuse it instead of paying for another round-trip.
+local reply_cache = { key = nil, content = nil }
+
+local function build_request(snap)
+  local request = vim.deepcopy(snap)
+  request.code = code_context(request)
+  return request
 end
 
-local function infer_model_goal(snap, opts)
-  if not should_infer_model_goal(snap, opts) then return snap end
-  local enriched = vim.deepcopy(snap)
-  enriched.code = code_context(enriched)
-  return apply_model_goal(snap, providers.complete(prompts.goal(enriched)))
+-- The key must ignore fields the model call itself changes, or the cache
+-- would self-invalidate after every reply: model-inferred goals feed back
+-- into the next snapshot, and recent_edits timestamps move without the edit
+-- content changing.
+local function cache_key(request, mode)
+  local key = vim.deepcopy(request)
+  if key.long_term_goal_source ~= "user" then
+    key.long_term_goal, key.long_term_goal_source = nil, nil
+  end
+  if key.short_term_goal_source ~= "user" then
+    key.short_term_goal, key.short_term_goal_source, key.goal, key.goal_source = nil, nil, nil, nil
+  end
+  for _, edit in ipairs(key.recent_edits or {}) do edit.time = nil end
+  return (mode or "suggest") .. "\n" .. vim.json.encode(key)
 end
 
-local function infer_model_goal_async(snap, opts, cb)
-  if not should_infer_model_goal(snap, opts) then cb(snap); return end
-  local enriched = vim.deepcopy(snap)
-  enriched.code = code_context(enriched)
-  providers.complete_async(prompts.goal(enriched), nil, function(content, err)
-    cb(apply_model_goal(snap, content), err, content ~= nil)
-  end)
+function M.clear_reply_cache()
+  reply_cache.key, reply_cache.content = nil, nil
 end
 
 local function parse_provider_suggestions(content, err, model)
@@ -182,20 +191,6 @@ local function parse_provider_suggestions(content, err, model)
   return schema.list(decoded), nil
 end
 
--- Optional model suggestions. Auto is opportunistic; explicit providers surface failures.
-local function provider_items(snap, mode, local_suggestions, opts)
-  local model = config.get().model or {}
-  if opts and opts.skip_model then return {} end
-  if model.provider == "none" then return {} end
-
-  snap = vim.deepcopy(snap)
-  snap.code = code_context(snap)
-  local content, err = providers.complete(prompts.suggestions(snap, mode, local_suggestions))
-  -- Drop the parse error; sync callers only consume the items list.
-  local items = parse_provider_suggestions(content, err, model)
-  return items
-end
-
 local function set_filtered(items)
   local filtered = {}
   for _, s in ipairs(items) do if not state.data.dismissed[s.id] then table.insert(filtered, s) end end
@@ -203,20 +198,38 @@ local function set_filtered(items)
   return filtered
 end
 
+-- Merge one combined model reply (goal + suggestions) into fresh heuristics.
+-- The goal is applied first so the re-run heuristics steer by it.
+local function merge_reply(snap, content, err, model)
+  local refined = apply_model_goal(snap, content)
+  local out = heuristic(refined)
+  local parsed, parse_err = parse_provider_suggestions(content, err, model)
+  vim.list_extend(out, parsed)
+  return set_filtered(out), parse_err
+end
+
 function M.generate(opts)
   opts = opts or {}
-  local snap = infer_model_goal(context.snapshot({ quick = opts.skip_model == true }), opts)
-  local out = {}
+  local snap = context.snapshot({ quick = opts.skip_model == true })
   local local_suggestions = heuristic(snap)
-  vim.list_extend(out, local_suggestions)
-  vim.list_extend(out, provider_items(snap, opts.mode or "suggest", local_suggestions, opts))
-  return set_filtered(out)
+  local model = config.get().model or {}
+  if opts.skip_model or model.provider == "none" then return set_filtered(local_suggestions) end
+  local request = build_request(snap)
+  local key = cache_key(request, opts.mode)
+  local content, err
+  if reply_cache.key == key then
+    content = reply_cache.content
+  else
+    content, err = providers.complete(prompts.combined(request, opts.mode or "suggest", local_suggestions))
+    if content then reply_cache.key, reply_cache.content = key, content end
+  end
+  return (merge_reply(snap, content, err, model))
 end
 
 -- Fully non-blocking generation: both snapshots run through snapshot_async,
 -- so this is safe on the typing-triggered debounce path (no process :wait()).
 -- The quick pass surfaces local suggestions fast; the full pass then scans the
--- repo before optional model calls.
+-- repo before the optional model call.
 function M.generate_async(opts, cb)
   opts = opts or {}
   cb = cb or function() end
@@ -228,21 +241,17 @@ function M.generate_async(opts, cb)
       set_filtered(local_suggestions)
 
       local model = config.get().model or {}
-      if model.provider == "none" then cb(local_suggestions); return end
+      if opts.skip_model or model.provider == "none" then cb(local_suggestions); return end
 
-      infer_model_goal_async(snap, opts, function(refined_snap, goal_err, goal_content)
-        local refined_local_suggestions = heuristic(refined_snap)
-        set_filtered(refined_local_suggestions)
-        if model.provider == "auto" and goal_err and not goal_content then cb(refined_local_suggestions, goal_err); return end
-
-        local request = vim.deepcopy(refined_snap)
-        request.code = code_context(request)
-        providers.complete_async(prompts.suggestions(request, opts.mode or "suggest", refined_local_suggestions), nil, function(content, err)
-          local out = vim.deepcopy(refined_local_suggestions)
-          local parsed, parse_err = parse_provider_suggestions(content, err, model)
-          vim.list_extend(out, parsed)
-          cb(set_filtered(out), parse_err)
-        end)
+      local request = build_request(snap)
+      local key = cache_key(request, opts.mode)
+      if reply_cache.key == key then
+        cb(merge_reply(snap, reply_cache.content, nil, model))
+        return
+      end
+      providers.complete_async(prompts.combined(request, opts.mode or "suggest", local_suggestions), nil, function(content, err)
+        if content then reply_cache.key, reply_cache.content = key, content end
+        cb(merge_reply(snap, content, err, model))
       end)
     end)
   end)
