@@ -43,12 +43,17 @@ local function repo_has_tests(snap)
   return false
 end
 
+local function current_files(snap)
+  local file = snap.current_buffer and snap.current_buffer.file
+  return file and { file } or {}
+end
+
 -- Cheap local suggestions. These must work even when no model is configured.
 local function heuristic(snap)
   local out = {}
   local conflicts = conflicted_files(snap)
   if #conflicts > 0 or has_conflict_markers(snap.diff) then table.insert(out, item("merge-conflict", "Resolve merge conflicts first", "Repository is mid-merge: " .. (#conflicts > 0 and (#conflicts .. " unmerged file(s) in git status") or "conflict markers present in the diff") .. "; other work will build on a broken tree.", #conflicts > 0 and conflicts or snap.changed_files, 0.9, "Resolve the conflict markers, then git add the files and finish the merge before anything else.", "advice")) end
-  if snap.short_term_goal and snap.short_term_goal ~= "" then table.insert(out, item("goal-plan", "Use steered next step", "Next step (short-term) is " .. (snap.short_term_goal_source or "inferred") .. "; direction (long-term) is " .. (snap.long_term_goal or "unspecified") .. ".", snap.changed_files, 0.82, "Review related search hits for: " .. table.concat({ snap.short_term_goal, snap.long_term_goal or "" }, " "), "advice")) end
+  if snap.short_term_goal and snap.short_term_goal ~= "" then table.insert(out, item("goal-plan", "Use steered next step", "Next step (short-term) is " .. (snap.short_term_goal_source or "inferred") .. "; direction (long-term) is " .. (snap.long_term_goal or "unspecified") .. ".", #snap.changed_files > 0 and snap.changed_files or current_files(snap), 0.82, "Review current buffer and related search hits for: " .. table.concat({ snap.short_term_goal, snap.long_term_goal or "" }, " "), "advice")) end
   if snap.related and #snap.related > 0 then
     local files, seen = {}, {}
     for _, hit in ipairs(snap.related) do if not seen[hit.file] then seen[hit.file] = true; table.insert(files, hit.file) end end
@@ -83,7 +88,7 @@ local function heuristic(snap)
     if worst_file and worst_warnings >= 3 then table.insert(out, item("diagnostics-hotspot", "Clear warnings in the changed file", string.format("%s carries %d warnings and is part of the current change.", worst_file, worst_warnings), { worst_file }, 0.6, "Address the concentrated warnings in this file before broadening the change.", "advice")) end
   end
 
-  if #out == 0 then table.insert(out, item("no-obstacle", "No immediate obstacle detected", "No visible git changes or diagnostics.", snap.open_buffers, 0.55, "Keep typing for inferred goal updates or override with :MasterHandGoal.", "advice")) end
+  if #out == 0 then table.insert(out, item("no-obstacle", "No immediate obstacle detected", "No visible git changes or diagnostics.", current_files(snap), 0.55, "Keep typing for inferred goal updates or override with :MasterHandGoal.", "advice")) end
   return out
 end
 M.local_suggestions = heuristic
@@ -97,19 +102,28 @@ end
 local function code_context(snap)
   local opts = config.get().context
   local candidates, seen = {}, {}
+  add_candidate(candidates, seen, snap.current_buffer and snap.current_buffer.file)
   for _, file in ipairs(snap.changed_files or {}) do add_candidate(candidates, seen, file) end
   for _, file in ipairs(snap.open_buffers or {}) do add_candidate(candidates, seen, file) end
   for _, hit in ipairs(snap.related or {}) do add_candidate(candidates, seen, hit.file) end
   for _, file in ipairs((snap.repo_index or {}).entrypoints or {}) do add_candidate(candidates, seen, file) end
 
-  local out = {}
+  local out, emitted = {}, {}
+  local current = snap.current_buffer
+  if current and current.file and current.text and current.text ~= "" and not path.is_ignored(current.file, config.get().ignore) then
+    table.insert(out, { file = current.file, text = current.text, modified = current.modified, truncated = current.truncated, source = "buffer" })
+    emitted[current.file] = true
+  end
   for _, file in ipairs(candidates) do
     if #out >= (opts.max_model_code_files or 8) then break end
-    local full = (snap.root or "") .. "/" .. file
-    local stat = vim.uv.fs_stat(full)
-    if stat and stat.type == "file" and stat.size <= (opts.max_model_file_bytes or 12000) then
-      local ok, lines = pcall(vim.fn.readfile, full, "", 500)
-      if ok then table.insert(out, { file = file, text = table.concat(lines, "\n") }) end
+    if not emitted[file] then
+      local full = (snap.root or "") .. "/" .. file
+      local stat = vim.uv.fs_stat(full)
+      if stat and stat.type == "file" and stat.size <= (opts.max_model_file_bytes or 12000) then
+        local ok, lines = pcall(vim.fn.readfile, full, "", 500)
+        if ok then table.insert(out, { file = file, text = table.concat(lines, "\n") }) end
+      end
+      emitted[file] = true
     end
   end
   return out
@@ -151,6 +165,7 @@ local reply_cache = { key = nil, content = nil }
 local function build_request(snap)
   local request = vim.deepcopy(snap)
   request.code = code_context(request)
+  if request.current_buffer then request.current_buffer.text = nil end
   return request
 end
 
@@ -210,7 +225,7 @@ end
 
 function M.generate(opts)
   opts = opts or {}
-  local snap = context.snapshot({ quick = opts.skip_model == true })
+  local snap = context.snapshot({ quick = opts.skip_model == true, bufnr = opts.bufnr })
   local local_suggestions = heuristic(snap)
   local model = config.get().model or {}
   if opts.skip_model or model.provider == "none" then return set_filtered(local_suggestions) end
@@ -233,10 +248,10 @@ end
 function M.generate_async(opts, cb)
   opts = opts or {}
   cb = cb or function() end
-  context.snapshot_async({ quick = true }, function(quick_snap)
+  context.snapshot_async({ quick = true, bufnr = opts.bufnr }, function(quick_snap)
     set_filtered(heuristic(quick_snap))
 
-    context.snapshot_async({ quick = false }, function(snap)
+    context.snapshot_async({ quick = false, bufnr = opts.bufnr }, function(snap)
       local local_suggestions = heuristic(snap)
       set_filtered(local_suggestions)
 

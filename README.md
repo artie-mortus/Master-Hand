@@ -22,7 +22,7 @@ Master Hand is not an autonomous coding agent. It is a helper layer you open whe
 
 | Feature | What it does |
 | --- | --- |
-| **Repo-aware next steps** | Combines buffers, diagnostics, git changes, recent edits, ripgrep hits, tree-sitter symbols, and a bounded repo index. |
+| **Repo-aware next steps** | Combines current buffer contents, buffers, diagnostics, git changes, recent edits, ripgrep hits, tree-sitter symbols, and a bounded repo index. |
 | **Approval boundary** | Suggestions are advisory; diffs, commands, and agent handoffs require explicit approval. |
 | **Model optional** | Works with local heuristics only, local Ollama, Ollama Cloud, OpenAI-compatible APIs, OpenRouter, Anthropic, Pi, or login-backed CLI subscriptions (Codex/Claude/Gemini). |
 | **Goal steering** | `:MHGoal` sets long-term direction; `:MHNext` pins the short-term next step, or Master Hand infers it from repo state. |
@@ -114,7 +114,7 @@ Vim help is available after install: `:help master-hand`.
 <summary><strong>Quick start</strong></summary>
 
 ```vim
-:MH                         " open sidebar; starts async suggestions if empty
+:MH                         " open sidebar; checks current buffer and starts async suggestions if empty
 :MHToggle                   " toggle sidebar
 :MHSuggest                  " refresh suggestions
 :MHPlan                     " ask for plan-style suggestions

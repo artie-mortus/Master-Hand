@@ -1138,12 +1138,24 @@ config.get().context.max_file_bytes = 12
 local truncated = mh_init.selection_from_range({ 1, 3 })
 assert_eq(truncated.truncated, true, "selection respects context.max_file_bytes")
 config.get().context.max_file_bytes = original_context_cfg
+vim.api.nvim_buf_set_name(sel_buf, vim.fn.getcwd() .. "/mh-current-test.lua")
+config.setup({ storage = { enabled = false }, observation = { git = false, diagnostics = false, edits = false } })
+state.data.root = vim.fn.getcwd()
+state.data.long_term_goal, state.data.short_term_goal = nil, nil
+state.data.long_term_goal_source, state.data.short_term_goal_source = "inferred", "inferred"
+local current_snap = require("master-hand.context").snapshot({ quick = true })
+assert_eq(current_snap.current_buffer.file, "mh-current-test.lua", ":MH snapshot captures current buffer file")
+assert(current_snap.current_buffer.text:match("line two"), ":MH snapshot carries current buffer contents")
+assert(current_snap.short_term_goal:match("Check current code in mh%-current%-test%.lua"), ":MH infers current-code focus when no other evidence")
+config.setup({ storage = { enabled = false } })
 
 local ask_msgs = prompts.ask({ root = "/repo" }, "what does this do?", { file = "a.lua", start_line = 2, end_line = 3, text = "2: x" })
 local ask_payload = vim.json.decode(ask_msgs[2].content)
 assert_eq(ask_payload.selection.file, "a.lua", "ask prompt carries the selection")
 local ask_no_sel = vim.json.decode(prompts.ask({ root = "/repo" }, "q")[2].content)
 assert_eq(ask_no_sel.selection, nil, "ask prompt omits selection when absent")
+local ask_current = vim.json.decode(prompts.ask({ root = "/repo", current_buffer = { file = "a.lua", text = "local x = 1" } }, "q")[2].content)
+assert_eq(ask_current.context.current_buffer.file, "a.lua", "ask prompt carries current buffer context")
 
 local explain_diag = prompts.explain({ message = "boom" }, "1: x", { file = "a.lua" })
 assert(explain_diag[1].content:match("diagnostic"), "explain prompt targets diagnostic when present")
@@ -1171,6 +1183,8 @@ end
 local function has_sug(list, id) return find_sug(list, id) ~= nil end
 
 assert_eq(type(suggestions.local_suggestions), "function", "suggestions exposes local_suggestions entry point")
+local current_goal = suggestions.local_suggestions(base_snap({ short_term_goal = "Check current code in lua/current.lua", current_buffer = { file = "lua/current.lua" } }))
+assert_eq(find_sug(current_goal, "goal-plan").files, { "lua/current.lua" }, "goal-plan points at current buffer when no changed files")
 
 -- merge-conflict: unmerged git status, or conflict markers in the diff.
 local conflict_status = suggestions.local_suggestions(base_snap({ changed = { { status = "UU", file = "a.lua" } }, changed_files = { "a.lua" } }))
@@ -1214,12 +1228,22 @@ state.data.short_term_goal_source = "inferred"
 suggestions.clear_reply_cache()
 local model_calls = 0
 local orig_complete = providers.complete
-providers.complete = function()
+local saw_current_code = false
+providers.complete = function(messages)
+  local payload = vim.json.decode(messages[2].content)
+  if model_calls == 0 then
+    assert_eq(payload.context.current_buffer.text, nil, "combined prompt keeps current buffer text in code excerpts only")
+    assert_eq(payload.context.current_buffer.cursor, nil, "combined prompt does not capture cursor position")
+    for _, code in ipairs(payload.context.code or {}) do
+      if code.file == "mh-current-test.lua" and code.source == "buffer" and code.text:match("line two") then saw_current_code = true end
+    end
+  end
   model_calls = model_calls + 1
   return '{"long_term_goal":"ship v1","short_term_goal":"add cache tests","confidence":0.9,"suggestions":[{"title":"Model idea","reason":"from model","files":[],"confidence":0.7,"next_action":"do it","action_type":"advice"}]}', nil
 end
 local combined_out = suggestions.generate({ mode = "suggest" })
 assert_eq(model_calls, 1, "combined generate makes exactly one model call")
+assert(saw_current_code, "combined prompt includes unsaved current buffer code excerpt")
 assert_eq(state.data.long_term_goal, "ship v1", "combined reply updates long-term goal")
 assert_eq(state.data.short_term_goal, "add cache tests", "combined reply updates short-term goal")
 local has_model_item = false

@@ -55,7 +55,38 @@ local function recent_edits(root)
   return out
 end
 
-local function infer_goal(edits, changed, diagnostics)
+local function current_buffer(root, bufnr)
+  if not config.get().observation.buffers then return nil end
+  bufnr = bufnr or vim.api.nvim_get_current_buf()
+  if not vim.api.nvim_buf_is_loaded(bufnr) then return nil end
+  local name = vim.api.nvim_buf_get_name(bufnr)
+  if name == "" or (root and name ~= root and name:find(path.normalize(root) .. "/", 1, true) ~= 1) then return nil end
+  local rel = path.relative(root, name)
+  if path.is_ignored(rel, config.get().ignore) then return nil end
+
+  local max_bytes = ((config.get().context or {}).max_file_bytes or 12000)
+  local lines, bytes, truncated = {}, 0, false
+  for _, line in ipairs(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)) do
+    local add = #line + (#lines > 0 and 1 or 0)
+    if bytes + add > max_bytes then
+      local remain = math.max(0, max_bytes - bytes - (#lines > 0 and 1 or 0))
+      if remain > 0 then table.insert(lines, line:sub(1, remain)) end
+      truncated = true
+      break
+    end
+    table.insert(lines, line)
+    bytes = bytes + add
+  end
+
+  return {
+    file = rel,
+    text = table.concat(lines, "\n"),
+    truncated = truncated,
+    modified = vim.bo[bufnr].modified,
+  }
+end
+
+local function infer_goal(edits, changed, diagnostics, current)
   local long_goal = state.data.long_term_goal or state.data.goal
   local long_source = state.data.long_term_goal_source or state.data.goal_source or "inferred"
   if long_source == "user" and long_goal and long_goal ~= "" then
@@ -79,6 +110,8 @@ local function infer_goal(edits, changed, diagnostics)
       short_goal = "Review and complete changes in " .. table.concat(changed_file_names(changed), ", ")
     elseif diagnostics.errors > 0 then
       short_goal = "Fix current diagnostics"
+    elseif current and current.file then
+      short_goal = "Check current code in " .. current.file
     else
       short_goal = "Understand current repo state and suggest next step"
     end
@@ -90,8 +123,8 @@ end
 
 -- Infer goals from local evidence and mirror them into state. Shared by the
 -- sync and async snapshot paths so both steer identically.
-local function apply_goals(edits, changed, diag)
-  local goal, goal_source, short_goal, short_source, long_goal, long_source = infer_goal(edits, changed, diag)
+local function apply_goals(edits, changed, diag, current)
+  local goal, goal_source, short_goal, short_source, long_goal, long_source = infer_goal(edits, changed, diag, current)
   state.data.goal = goal
   state.data.goal_source = goal_source
   state.data.short_term_goal = short_goal
@@ -122,8 +155,9 @@ function M.snapshot(opts)
   local names = changed_file_names(changed)
   local edits = recent_edits(root)
   local diag = diagnostics()
+  local current = current_buffer(root, opts.bufnr)
   local quick = opts.quick == true
-  local goals = apply_goals(edits, changed, diag)
+  local goals = apply_goals(edits, changed, diag, current)
   local snap = {
     root = root,
     branch = quick and "" or git.branch(root),
@@ -134,6 +168,7 @@ function M.snapshot(opts)
     long_term_goal = goals.long_term_goal,
     long_term_goal_source = goals.long_term_goal_source,
     open_buffers = open_buffers(root),
+    current_buffer = current,
     recent_edits = edits,
     diagnostics = diag,
     git_status = git_status_text(changed),
@@ -163,7 +198,7 @@ end
 -- Bounded pure-Lua work (index.build over pre-fetched files, small file heads,
 -- table assembly) stays synchronous inside the callback chain; only process
 -- :wait() is banned here. `done(snap)` runs on the main loop via vim.schedule.
-local function build_async(quick, done)
+local function build_async(quick, bufnr, done)
   local cfg = config.get()
   local observe_git = cfg.observation.git and true or false
   local index_limit = (cfg.context.index or {}).max_files or 500
@@ -172,7 +207,7 @@ local function build_async(quick, done)
   local files_limit = math.max(cfg.context.max_files or 80, index_limit)
 
   -- Stage C (main loop): editor state + bounded local reads, then hand off.
-  local function finish(root, branch, changed, all_files, diff_text, related, edits, diag, goals)
+  local function finish(root, branch, changed, all_files, diff_text, related, edits, diag, goals, current)
     local snap = {
       root = root,
       branch = quick and "" or branch,
@@ -183,6 +218,7 @@ local function build_async(quick, done)
       long_term_goal = goals.long_term_goal,
       long_term_goal_source = goals.long_term_goal_source,
       open_buffers = open_buffers(root),
+      current_buffer = current,
       recent_edits = edits,
       diagnostics = diag,
       git_status = git_status_text(changed),
@@ -205,13 +241,14 @@ local function build_async(quick, done)
     state.data.root = root
     local edits = recent_edits(root)
     local diag = diagnostics()
-    local goals = apply_goals(edits, changed, diag)
+    local current = current_buffer(root, bufnr)
+    local goals = apply_goals(edits, changed, diag, current)
     local diff_text, related = "", {}
     local pending = 1
     local function arrive()
       pending = pending - 1
       if pending > 0 then return end
-      vim.schedule(function() finish(root, branch, changed, all_files, diff_text, related, edits, diag, goals) end)
+      vim.schedule(function() finish(root, branch, changed, all_files, diff_text, related, edits, diag, goals, current) end)
     end
     if not quick and observe_git then
       pending = pending + 1
@@ -265,9 +302,9 @@ local inflight = false
 local waiters = {}
 local start_run
 
-start_run = function(quick)
+start_run = function(quick, bufnr)
   inflight = true
-  build_async(quick, function(snap)
+  build_async(quick, bufnr, function(snap)
     local served, remaining = {}, {}
     for _, waiter in ipairs(waiters) do
       if not quick or waiter.quick then table.insert(served, waiter) else table.insert(remaining, waiter) end
@@ -280,7 +317,7 @@ start_run = function(quick)
       local ok, err = pcall(waiter.cb, snap)
       if not ok then vim.notify("Master Hand snapshot callback failed: " .. tostring(err), vim.log.levels.ERROR) end
     end
-    if not inflight and #waiters > 0 then start_run(false) end
+    if not inflight and #waiters > 0 then start_run(false, waiters[1].bufnr) end
   end)
 end
 
@@ -290,9 +327,9 @@ end
 function M.snapshot_async(opts, cb)
   opts = opts or {}
   cb = cb or function() end
-  table.insert(waiters, { cb = cb, quick = opts.quick == true })
+  table.insert(waiters, { cb = cb, quick = opts.quick == true, bufnr = opts.bufnr })
   if inflight then return end
-  start_run(opts.quick == true)
+  start_run(opts.quick == true, opts.bufnr)
 end
 
 function M.summary(snap)

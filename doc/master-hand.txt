@@ -62,6 +62,7 @@ Every `:MasterHand*` command has a short `:MH*` alias.
 
                                                           *:MasterHand* *:MH*
 :MasterHand             Open sidebar; async-load suggestions if empty.
+                        Current buffer contents are checked first.
                         Repeat while open to jump into the sidebar.
 
                                                 *:MasterHandClose* *:MHClose*

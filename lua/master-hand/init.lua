@@ -24,7 +24,7 @@ local run_suggest
 local function save_state() storage.save(state.persistable(), state.data.root) end
 
 local function refresh_suggestions()
-  if ui.is_open() then run_suggest("suggest") end
+  if ui.is_open() then run_suggest("suggest", vim.api.nvim_get_current_buf()) end
 end
 
 local function stop_timer()
@@ -64,9 +64,9 @@ local function start_loading(message)
   return id
 end
 
-run_suggest = function(mode)
+run_suggest = function(mode, bufnr)
   local id = start_loading(mode == "plan" and "Loading model plan..." or "Loading model suggestions...")
-  suggestions.generate_async({ mode = mode or "suggest" }, function()
+  suggestions.generate_async({ mode = mode or "suggest", bufnr = bufnr }, function()
     if stop_loading(id) and ui.is_open() then ui.render() end
   end)
   if ui.is_open() then ui.render() end
@@ -122,9 +122,10 @@ end
 
 function M.open()
   -- Repeat :MH while the sidebar is open is an explicit "take me there".
+  local bufnr = vim.api.nvim_get_current_buf()
   local already_open = ui.is_open()
   ui.open(already_open and { focus = true } or nil)
-  if #state.data.suggestions == 0 and not state.data.loading then run_suggest("suggest") end
+  if #state.data.suggestions == 0 and not state.data.loading then run_suggest("suggest", bufnr) end
 end
 
 function M.close()
@@ -393,13 +394,15 @@ function M.set_next(goal)
 end
 
 function M.plan()
+  local bufnr = vim.api.nvim_get_current_buf()
   ui.open()
-  run_suggest("plan")
+  run_suggest("plan", bufnr)
 end
 
 function M.suggest()
+  local bufnr = vim.api.nvim_get_current_buf()
   ui.open()
-  run_suggest("suggest")
+  run_suggest("suggest", bufnr)
 end
 
 function M.model_suggest()

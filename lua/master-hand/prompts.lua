@@ -20,6 +20,7 @@ local function ask_context(snap)
     long_term_goal = snap.long_term_goal,
     long_term_goal_source = snap.long_term_goal_source,
     open_buffers = first_n(snap.open_buffers, 12),
+    current_buffer = snap.current_buffer,
     changed_files = first_n(snap.changed_files, 24),
     diagnostics = snap.diagnostics,
     git_status = snap.git_status,
