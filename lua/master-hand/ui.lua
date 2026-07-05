@@ -208,7 +208,7 @@ end
 
 function M.sidebar_width()
   local opts = config.get().ui or {}
-  local width = tonumber(opts.width) or 46
+  local width = M.user_width or tonumber(opts.width) or 46
   local ratio = tonumber(opts.max_width_ratio) or 0.45
   if ratio > 0 then
     local max_width = math.max(20, math.floor((vim.o.columns or width) * ratio))
@@ -221,6 +221,7 @@ function M.apply_width()
   if not M.is_open() then return end
   vim.wo[M.win].winfixwidth = true
   local width = M.sidebar_width()
+  M.applied_width = width
   if vim.api.nvim_win_get_width(M.win) ~= width then pcall(vim.api.nvim_win_set_width, M.win, width) end
 end
 
@@ -233,6 +234,26 @@ local function ensure_resize_autocmd()
       if M.is_open() then vim.schedule(M.apply_width) end
     end,
   })
+  vim.api.nvim_create_autocmd("WinResized", {
+    group = M.augroup,
+    callback = function()
+      M.note_resized(vim.v.event.windows or {})
+    end,
+  })
+end
+
+-- Remember manual resizes so refreshes/reopens keep the user's width.
+-- WinResized events are batched, so compare against the width we last set
+-- instead of using a flag around nvim_win_set_width.
+function M.note_resized(windows)
+  if not M.is_open() then return end
+  for _, id in ipairs(windows) do
+    if id == M.win then
+      local width = vim.api.nvim_win_get_width(M.win)
+      if width ~= M.applied_width then M.user_width = width end
+      return
+    end
+  end
 end
 
 local function jump_to_suggestion(index)

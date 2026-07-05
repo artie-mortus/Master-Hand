@@ -199,6 +199,8 @@ require("master-hand").setup({
 
 The sidebar uses `winfixwidth` and reapplies width on `VimResized`, so terminal/i3/fullscreen resizes should not stretch it across the editor.
 
+Resizing the sidebar by hand (`<C-w><` / `<C-w>>` or a mouse drag) is remembered for the rest of the session: refreshes and reopens keep your width instead of snapping back to `ui.width`. Manual widths are still capped by `max_width_ratio`.
+
 Opening or refreshing the sidebar never steals the cursor from the window you are editing. Run `:MH` again while it is open to jump into it, or set `ui.focus = true` to always enter the sidebar on open.
 
 ### Local-only suggestions

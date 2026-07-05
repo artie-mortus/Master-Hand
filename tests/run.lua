@@ -122,6 +122,22 @@ assert_eq(vim.wo[ui.win].winfixwidth, true, "sidebar keeps fixed width across te
 vim.o.columns = 80
 ui.apply_width()
 assert_eq(vim.api.nvim_win_get_width(ui.win), 36, "sidebar clamps to max screen ratio")
+vim.o.columns = 120
+ui.apply_width()
+vim.api.nvim_win_set_width(ui.win, 60)
+ui.note_resized({ ui.win })
+assert_eq(ui.user_width, 60, "manual resize recorded as user width")
+ui.apply_width()
+assert_eq(vim.api.nvim_win_get_width(ui.win), 54, "user width still clamped to max ratio")
+ui.note_resized({ ui.win })
+assert_eq(ui.user_width, 60, "programmatic clamp does not overwrite user width")
+vim.api.nvim_win_set_width(ui.win, 30)
+ui.note_resized({ ui.win })
+ui.apply_width()
+assert_eq(vim.api.nvim_win_get_width(ui.win), 30, "manual width survives refresh")
+ui.user_width = nil
+ui.apply_width()
+assert_eq(vim.api.nvim_win_get_width(ui.win), 46, "clearing user width restores configured width")
 state.set_suggestions({ schema.suggestion({ title = "Preview me", reason = "This reason should render from cached state only.", files = { "lua/master-hand/ui.lua" }, next_action = "inspect float" }) })
 ui.render()
 local sidebar_lines = vim.api.nvim_buf_get_lines(ui.buf, 0, -1, false)
