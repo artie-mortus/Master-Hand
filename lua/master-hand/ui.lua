@@ -208,7 +208,7 @@ end
 
 function M.sidebar_width()
   local opts = config.get().ui or {}
-  local width = M.user_width or tonumber(opts.width) or 46
+  local width = M.user_width or tonumber(opts.width) or 60
   local ratio = tonumber(opts.max_width_ratio) or 0.45
   if ratio > 0 then
     local max_width = math.max(20, math.floor((vim.o.columns or width) * ratio))

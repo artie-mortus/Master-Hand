@@ -181,7 +181,7 @@ Flow: **open → ask/goal → read suggestions → approve only useful help**.
 ```lua
 require("master-hand").setup({
   ui = {
-    width = 46,
+    width = 60,
     max_width_ratio = 0.45,
     side = "right", -- or "left"
     focus = false, -- true: opening the sidebar moves the cursor into it
@@ -595,7 +595,7 @@ require("master-hand").setup({
   },
   storage = { enabled = true },
   ui = {
-    width = 46,
+    width = 60,
     max_width_ratio = 0.45,
     side = "right",
     focus = false, -- opening/refreshing never steals the cursor; repeat :MH jumps in

@@ -76,7 +76,7 @@ M.defaults = {
     enabled = true,
   },
   ui = {
-    width = 46,
+    width = 60,
     max_width_ratio = 0.45,
     side = "right",
     focus = false, -- opening/refreshing the sidebar never steals the cursor; repeat :MH jumps to it
