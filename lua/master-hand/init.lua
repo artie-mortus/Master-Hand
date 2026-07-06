@@ -583,15 +583,7 @@ function M.reset(what)
   vim.notify("Master Hand reset " .. what)
 end
 
-function M.approve_suggestion(index)
-  local suggestion = state.suggestion(index)
-  if not suggestion then
-    suggestion = ui.suggestion_under_cursor()
-  end
-  if not suggestion then
-    vim.notify("No suggestion selected", vim.log.levels.WARN)
-    return
-  end
+local function send_suggestion(suggestion)
   state.feedback(suggestion.id, "accepted")
   save_state()
   local res, err = agent.dispatch(suggestion)
@@ -602,6 +594,15 @@ function M.approve_suggestion(index)
   end
   vim.notify("Sent suggestion to agent; watching files for changes")
   ui.render()
+end
+
+function M.approve_suggestion(index)
+  local suggestion = state.suggestion(index) or ui.suggestion_under_cursor()
+  if not suggestion then
+    vim.notify("No suggestion selected", vim.log.levels.WARN)
+    return
+  end
+  send_suggestion(suggestion)
 end
 
 function M.accept_suggestion()
@@ -645,6 +646,33 @@ function M.undo_dismiss()
   vim.notify("restored: " .. tostring(last.suggestion.title or last.suggestion.id))
 end
 
+-- One action menu shared by the sidebar <CR> key and :MHPick.
+function M.suggestion_menu(suggestion)
+  suggestion = suggestion or ui.suggestion_under_cursor()
+  if not suggestion then
+    vim.notify("No suggestion under cursor", vim.log.levels.WARN)
+    return
+  end
+  local send_label = (config.get().agent or {}).enabled and "send to agent" or "accept"
+  local actions_list = { send_label, "open file", "view details", "yank prompt", "dismiss", "postpone" }
+  vim.ui.select(actions_list, { prompt = suggestion.title or "Suggestion action" }, function(action)
+    if not action then return end
+    if action == send_label then
+      send_suggestion(suggestion)
+    elseif action == "open file" then
+      ui.open_selected_file(suggestion)
+    elseif action == "view details" then
+      ui.show_text(suggestion.title, vim.inspect(suggestion))
+    elseif action == "yank prompt" then
+      M.yank_suggestion_prompt(suggestion)
+    elseif action == "dismiss" then
+      apply_feedback(suggestion, "dismissed")
+    elseif action == "postpone" then
+      apply_feedback(suggestion, "postponed")
+    end
+  end)
+end
+
 function M.pick()
   if #(state.data.suggestions or {}) == 0 then
     vim.notify("no suggestions; run :MHSuggest")
@@ -656,25 +684,7 @@ function M.pick()
       return string.format("%s (%.2f)", s.title or "untitled", s.confidence or 0)
     end,
   }, function(choice)
-    if not choice then return end
-    local actions_list = { "send to agent", "view details", "yank prompt", "dismiss", "postpone" }
-    vim.ui.select(actions_list, { prompt = choice.title or "Suggestion action" }, function(action)
-      if not action then return end
-      if action == "send to agent" then
-        for i, s in ipairs(state.data.suggestions) do
-          if s.id == choice.id then M.approve_suggestion(i); return end
-        end
-        vim.notify("suggestion no longer available", vim.log.levels.WARN)
-      elseif action == "view details" then
-        ui.show_text(choice.title, vim.inspect(choice))
-      elseif action == "yank prompt" then
-        M.yank_suggestion_prompt(choice)
-      elseif action == "dismiss" then
-        apply_feedback(choice, "dismissed")
-      elseif action == "postpone" then
-        apply_feedback(choice, "postponed")
-      end
-    end)
+    if choice then M.suggestion_menu(choice) end
   end)
 end
 

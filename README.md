@@ -138,6 +138,8 @@ Sidebar keys:
 
 | Key | Action |
 | --- | --- |
+| `<CR>` | Action menu for selected suggestion (send/open/view/yank/dismiss/postpone) |
+| `<Tab>` / `<S-Tab>` | Next / previous suggestion (wraps at the ends) |
 | `a` | Accept and send selected suggestion to external agent |
 | `d` | Dismiss suggestion |
 | `p` | Postpone suggestion |
@@ -151,7 +153,7 @@ Sidebar keys:
 | `?` | Toggle expanded help |
 | `q` | Close sidebar |
 
-`a` sends the selected suggestion to the configured external coding agent and starts short-lived `:checktime` polling so Neovim notices saved edits. Set `agent.enabled = false` for feedback-only mode.
+The suggestion under the sidebar cursor is highlighted so the target of `a`/`d`/`p`/`<CR>` is always visible. `a` sends the selected suggestion to the configured external coding agent and starts short-lived `:checktime` polling so Neovim notices saved edits. Set `agent.enabled = false` for feedback-only mode.
 
 Flow: **open → ask/goal → read suggestions → approve only useful help**.
 
@@ -623,7 +625,7 @@ MasterHandTitle MasterHandRule MasterHandSection MasterHandContext
 MasterHandModel MasterHandLoading MasterHandSuggestionIndex
 MasterHandSuggestionTitle MasterHandReason MasterHandMeta
 MasterHandApproval MasterHandFiles MasterHandNext MasterHandPending
-MasterHandKeys
+MasterHandKeys MasterHandSelected
 ```
 
 </details>

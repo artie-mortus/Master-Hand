@@ -4,7 +4,7 @@ local config = require("master-hand.config")
 local context = require("master-hand.context")
 local actions = require("master-hand.actions")
 
-local M = { win = nil, buf = nil, augroup = nil, ns = vim.api.nvim_create_namespace("master-hand-sidebar"), show_help = false, preview_win = nil, preview_buf = nil, preview_group = nil }
+local M = { win = nil, buf = nil, augroup = nil, ns = vim.api.nvim_create_namespace("master-hand-sidebar"), ns_sel = vim.api.nvim_create_namespace("master-hand-selected"), show_help = false, preview_win = nil, preview_buf = nil, preview_group = nil, suggestion_ranges = {} }
 
 local default_highlights = {
   MasterHandTitle = { link = "Title" },
@@ -22,6 +22,7 @@ local default_highlights = {
   MasterHandNext = { link = "String" },
   MasterHandPending = { link = "Todo" },
   MasterHandKeys = { link = "Question" },
+  MasterHandSelected = { link = "CursorLine" },
 }
 
 local function setup_highlights()
@@ -132,7 +133,9 @@ local function lines()
   table.insert(out, "")
   table.insert(out, "Suggestions")
   table.insert(out, "")
+  local ranges = {}
   for i, s in ipairs(state.data.suggestions) do
+    local first = #out + 1
     table.insert(out, string.format("%d. %s", i, one_line(s.title)))
     table.insert(out, "   " .. one_line(s.reason))
     table.insert(out, string.format("   confidence: %.2f | action: %s", s.confidence or 0, one_line(s.action_type)))
@@ -140,6 +143,7 @@ local function lines()
     if #s.files > 0 then table.insert(out, "   files: " .. one_line(table.concat(s.files, ", "))) end
     table.insert(out, "   next: " .. one_line(s.next_action))
     table.insert(out, "")
+    table.insert(ranges, { index = i, id = s.id, first = first, last = #out })
   end
   local pending = actions.list()
   if #pending > 0 then
@@ -155,6 +159,8 @@ local function lines()
   end
   if M.show_help then
     table.insert(out, "Help")
+    table.insert(out, "  <CR> action menu for selected suggestion")
+    table.insert(out, "  <Tab>/<S-Tab> next/previous suggestion")
     table.insert(out, "  a accept/send selected suggestion")
     table.insert(out, "  d dismiss selected suggestion")
     table.insert(out, "  p postpone selected suggestion")
@@ -176,11 +182,11 @@ local function lines()
     table.insert(out, "")
   end
   if (config.get().agent or {}).enabled then
-    table.insert(out, "Keys: a approve/send  d dismiss  p postpone  K preview  r refresh  v view  y yank  o open  u undo  q close  1-9 jump  ? help")
+    table.insert(out, "Keys: <CR> menu  Tab/S-Tab move  a approve/send  d dismiss  p postpone  K preview  r refresh  ? help")
   else
-    table.insert(out, "Keys: a accept  d dismiss  p postpone  K preview  r refresh  v view  y yank  o open  u undo  q close  1-9 jump  ? help")
+    table.insert(out, "Keys: <CR> menu  Tab/S-Tab move  a accept  d dismiss  p postpone  K preview  r refresh  ? help")
   end
-  return out
+  return out, ranges
 end
 
 local function suggestion_exists(id)
@@ -188,6 +194,26 @@ local function suggestion_exists(id)
     if s.id == id then return true end
   end
   return false
+end
+
+local function range_at(line)
+  for _, r in ipairs(M.suggestion_ranges or {}) do
+    if line >= r.first and line <= r.last then return r end
+  end
+end
+
+-- Highlight the whole block of the suggestion under the sidebar cursor so the
+-- target of a/d/p/<CR> is visible even when the sidebar is not focused.
+function M.update_selection()
+  if not M.buf or not vim.api.nvim_buf_is_valid(M.buf) then return end
+  vim.api.nvim_buf_clear_namespace(M.buf, M.ns_sel, 0, -1)
+  if not M.is_open() or vim.api.nvim_win_get_buf(M.win) ~= M.buf then return end
+  local r = range_at(vim.api.nvim_win_get_cursor(M.win)[1])
+  if not r then return end
+  -- r.last is the blank separator line; leave it unhighlighted.
+  for lnum = r.first - 1, r.last - 2 do
+    pcall(vim.api.nvim_buf_set_extmark, M.buf, M.ns_sel, lnum, 0, { line_hl_group = "MasterHandSelected" })
+  end
 end
 
 function M.render()
@@ -202,10 +228,13 @@ function M.render()
     vim.bo[M.buf].bufhidden = "wipe"
     vim.bo[M.buf].filetype = "masterhand"
   end
+  local out, ranges = lines()
+  M.suggestion_ranges = ranges
   vim.bo[M.buf].modifiable = true
-  vim.api.nvim_buf_set_lines(M.buf, 0, -1, false, lines())
+  vim.api.nvim_buf_set_lines(M.buf, 0, -1, false, out)
   vim.bo[M.buf].modifiable = false
   apply_highlights(M.buf)
+  M.update_selection()
 end
 
 function M.sidebar_width()
@@ -259,15 +288,32 @@ function M.note_resized(windows)
 end
 
 local function jump_to_suggestion(index)
-  if not M.is_open() or not M.buf or not vim.api.nvim_buf_is_valid(M.buf) then return end
-  local pattern = "^" .. tostring(index) .. "%."
-  local buf_lines = vim.api.nvim_buf_get_lines(M.buf, 0, -1, false)
-  for i, line in ipairs(buf_lines) do
-    if line:match(pattern) then
-      pcall(vim.api.nvim_win_set_cursor, M.win, { i, 0 })
-      return
-    end
+  local r = (M.suggestion_ranges or {})[index]
+  if not r or not M.is_open() or not M.buf or not vim.api.nvim_buf_is_valid(M.buf) then return end
+  pcall(vim.api.nvim_win_set_cursor, M.win, { r.first, 0 })
+  M.update_selection()
+end
+
+-- Tab/S-Tab move between suggestion blocks instead of line-by-line, wrapping
+-- at the ends so repeated presses cycle the whole list.
+function M.select_next()
+  local ranges = M.suggestion_ranges or {}
+  if #ranges == 0 or not M.is_open() then return end
+  local line = vim.api.nvim_win_get_cursor(M.win)[1]
+  for i, r in ipairs(ranges) do
+    if r.first > line then jump_to_suggestion(i) return end
   end
+  jump_to_suggestion(1)
+end
+
+function M.select_prev()
+  local ranges = M.suggestion_ranges or {}
+  if #ranges == 0 or not M.is_open() then return end
+  local line = vim.api.nvim_win_get_cursor(M.win)[1]
+  for i = #ranges, 1, -1 do
+    if ranges[i].first < line then jump_to_suggestion(i) return end
+  end
+  jump_to_suggestion(#ranges)
 end
 
 -- opts.focus overrides ui.focus config; default keeps the cursor in the
@@ -298,6 +344,9 @@ function M.open(open_opts)
   end
   map("q", M.close)
   map("r", function() require("master-hand").suggest() end)
+  map("<CR>", function() require("master-hand").suggestion_menu() end)
+  map("<Tab>", M.select_next)
+  map("<S-Tab>", M.select_prev)
   map("a", function() require("master-hand").accept_suggestion() end)
   map("d", function() require("master-hand").feedback("dismissed") end)
   map("p", function() require("master-hand").feedback("postponed") end)
@@ -314,6 +363,9 @@ function M.open(open_opts)
     local idx = i
     map(tostring(i), function() jump_to_suggestion(idx) end)
   end
+  -- Buffer-local, dies with the wiped buffer on close; only reads cursor state.
+  vim.api.nvim_create_autocmd("CursorMoved", { buffer = M.buf, callback = M.update_selection })
+  M.update_selection()
 end
 
 function M.close()
@@ -328,12 +380,8 @@ function M.suggestion_under_cursor()
   if not M.buf or not vim.api.nvim_buf_is_valid(M.buf) then return nil end
   local win = M.is_open() and M.win or vim.api.nvim_get_current_win()
   if vim.api.nvim_win_get_buf(win) ~= M.buf then return nil end
-  local line = vim.api.nvim_win_get_cursor(win)[1]
-  for i = line, 1, -1 do
-    local text = vim.api.nvim_buf_get_lines(M.buf, i - 1, i, false)[1] or ""
-    local idx = tonumber(text:match("^(%d+)%."))
-    if idx then return state.suggestion(idx) end
-  end
+  local r = range_at(vim.api.nvim_win_get_cursor(win)[1])
+  if r then return state.suggestion(r.index) end
 end
 
 local function wrapped(prefix, text, width)
@@ -453,8 +501,8 @@ local function goto_previous_normal_window()
   return false
 end
 
-function M.open_selected_file()
-  local s = M.suggestion_under_cursor()
+function M.open_selected_file(s)
+  s = s or M.suggestion_under_cursor()
   if not s then
     vim.notify("No suggestion under cursor", vim.log.levels.WARN)
     return
