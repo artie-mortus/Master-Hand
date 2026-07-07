@@ -12,14 +12,18 @@ function M.create(action)
 end
 function M.get(id)
   local action = state.data.pending_actions[id]
-  if action and action.status == "pending" then return action end
+  if action and action.status == "pending" then
+    return action
+  end
 end
 
 -- Count without list()'s allocation/sort; statusline calls this every redraw.
 function M.count()
   local n = 0
   for _, action in pairs(state.data.pending_actions) do
-    if action.status == "pending" then n = n + 1 end
+    if action.status == "pending" then
+      n = n + 1
+    end
   end
   return n
 end
@@ -27,15 +31,21 @@ end
 function M.list()
   local out = {}
   for _, action in pairs(state.data.pending_actions) do
-    if action.status == "pending" then table.insert(out, action) end
+    if action.status == "pending" then
+      table.insert(out, action)
+    end
   end
-  table.sort(out, function(a, b) return tostring(a.id) < tostring(b.id) end)
+  table.sort(out, function(a, b)
+    return tostring(a.id) < tostring(b.id)
+  end)
   return out
 end
 
 local function set_status(id, status)
   local action = M.get(id)
-  if action then action.status = status end
+  if action then
+    action.status = status
+  end
   return action
 end
 

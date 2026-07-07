@@ -21,10 +21,14 @@ local loading_id = 0
 local run_suggest
 
 -- Persist only long-lived user intent/feedback, not volatile context or pending actions.
-local function save_state() storage.save(state.persistable(), state.data.root) end
+local function save_state()
+  storage.save(state.persistable(), state.data.root)
+end
 
 local function refresh_suggestions()
-  if ui.is_open() then run_suggest("suggest", vim.api.nvim_get_current_buf()) end
+  if ui.is_open() then
+    run_suggest("suggest", vim.api.nvim_get_current_buf())
+  end
 end
 
 local function stop_timer()
@@ -36,8 +40,12 @@ local function stop_timer()
 end
 
 local function stop_loading(id)
-  if id and id ~= loading_id then return false end
-  if not id then loading_id = loading_id + 1 end
+  if id and id ~= loading_id then
+    return false
+  end
+  if not id then
+    loading_id = loading_id + 1
+  end
   if loading_timer then
     loading_timer:stop()
     loading_timer:close()
@@ -57,24 +65,42 @@ local function start_loading(message)
   state.data.loading_message = message or "Loading model suggestions..."
   state.data.loading_frame = 1
   loading_timer = vim.uv.new_timer()
-  loading_timer:start(80, 80, vim.schedule_wrap(function()
-    state.data.loading_frame = (state.data.loading_frame % 10) + 1
-    if ui.is_open() then ui.render() end
-  end))
+  loading_timer:start(
+    80,
+    80,
+    vim.schedule_wrap(function()
+      state.data.loading_frame = (state.data.loading_frame % 10) + 1
+      if ui.is_open() then
+        ui.render()
+      end
+    end)
+  )
   return id
 end
 
 run_suggest = function(mode, bufnr)
   local id = start_loading(mode == "plan" and "Loading model plan..." or "Loading model suggestions...")
-  suggestions.generate_async({ mode = mode or "suggest", bufnr = bufnr }, function()
-    if stop_loading(id) and ui.is_open() then ui.render() end
+  suggestions.generate_async({
+    mode = mode or "suggest",
+    bufnr = bufnr,
+    is_current = function()
+      return id == loading_id
+    end,
+  }, function()
+    if stop_loading(id) and ui.is_open() then
+      ui.render()
+    end
   end)
-  if ui.is_open() then ui.render() end
+  if ui.is_open() then
+    ui.render()
+  end
 end
 
 local function debounce_suggest()
   local opts = config.get()
-  if opts.proactivity == "passive" then return end
+  if opts.proactivity == "passive" then
+    return
+  end
   stop_timer()
   timer = vim.uv.new_timer()
   timer:start(opts.suggestion_frequency_ms, 0, vim.schedule_wrap(refresh_suggestions))
@@ -125,7 +151,9 @@ function M.open()
   local bufnr = vim.api.nvim_get_current_buf()
   local already_open = ui.is_open()
   ui.open(already_open and { focus = true } or nil)
-  if #state.data.suggestions == 0 and not state.data.loading then run_suggest("suggest", bufnr) end
+  if #state.data.suggestions == 0 and not state.data.loading then
+    run_suggest("suggest", bufnr)
+  end
 end
 
 function M.close()
@@ -133,22 +161,34 @@ function M.close()
 end
 
 function M.toggle()
-  if ui.is_open() then M.close() else M.open() end
+  if ui.is_open() then
+    M.close()
+  else
+    M.open()
+  end
 end
 
 function M.statusline()
-  if state.data.loading then return "MH ..." end
+  if state.data.loading then
+    return "MH ..."
+  end
   local count = #(state.data.suggestions or {})
   local pending = actions.count()
-  if count > 0 then return "MH " .. tostring(count) .. (pending > 0 and (" !" .. tostring(pending)) or "") end
-  if pending > 0 then return "MH !" .. tostring(pending) end
+  if count > 0 then
+    return "MH " .. tostring(count) .. (pending > 0 and (" !" .. tostring(pending)) or "")
+  end
+  if pending > 0 then
+    return "MH !" .. tostring(pending)
+  end
   return ""
 end
 
 -- Capture a bounded, numbered snippet from the current buffer for {line1, line2}.
 -- Must run before any async step: the user may move the cursor or switch buffers.
 function M.selection_from_range(range)
-  if not range then return nil end
+  if not range then
+    return nil
+  end
   local bufnr = vim.api.nvim_get_current_buf()
   local total = vim.api.nvim_buf_line_count(bufnr)
   local start_line = math.max(1, math.min(range[1] or 1, total))
@@ -176,15 +216,24 @@ end
 
 local function ask_with_snapshot(snap, question, id, selection)
   local prompts = require("master-hand.prompts")
-  local ok, err = pcall(providers.complete_async, prompts.ask(snap, question, selection), { max_tokens = config.get().model.max_tokens }, function(content, model_err)
-    if stop_loading(id) and ui.is_open() then ui.render() end
-    if content and content ~= "" then
-      local shown, show_err = pcall(ui.show_text, "Master Hand Answer", content)
-      if not shown then vim.notify("Master Hand answer display failed: " .. tostring(show_err), vim.log.levels.ERROR) end
-    else
-      vim.notify("Master Hand ask failed: " .. tostring(model_err or "empty response"), vim.log.levels.ERROR)
+  local ok, err = pcall(
+    providers.complete_async,
+    prompts.ask(snap, question, selection),
+    { max_tokens = config.get().model.max_tokens },
+    function(content, model_err)
+      if stop_loading(id) and ui.is_open() then
+        ui.render()
+      end
+      if content and content ~= "" then
+        local shown, show_err = pcall(ui.show_text, "Master Hand Answer", content)
+        if not shown then
+          vim.notify("Master Hand answer display failed: " .. tostring(show_err), vim.log.levels.ERROR)
+        end
+      else
+        vim.notify("Master Hand ask failed: " .. tostring(model_err or "empty response"), vim.log.levels.ERROR)
+      end
     end
-  end)
+  )
   if not ok then
     stop_loading(id)
     vim.notify("Master Hand ask failed: " .. tostring(err), vim.log.levels.ERROR)
@@ -202,7 +251,9 @@ local function ask_question(question, selection)
     return
   end
   local id = start_loading("Asking model...")
-  if ui.is_open() then ui.render() end
+  if ui.is_open() then
+    ui.render()
+  end
   if state.data.last_context then
     ask_with_snapshot(state.data.last_context, question, id, selection)
     return
@@ -221,18 +272,26 @@ local function model_disabled()
 end
 
 local function show_model_text(title, messages, loading_message, fail_prefix, after_success)
-  if model_disabled() then return end
+  if model_disabled() then
+    return
+  end
   local id = start_loading(loading_message)
-  if ui.is_open() then ui.render() end
+  if ui.is_open() then
+    ui.render()
+  end
   local ok, err = pcall(providers.complete_async, messages, { max_tokens = config.get().model.max_tokens }, function(content, model_err)
-    if stop_loading(id) and ui.is_open() then ui.render() end
+    if stop_loading(id) and ui.is_open() then
+      ui.render()
+    end
     if content and content ~= "" then
       local shown, show_err = pcall(ui.show_text, title, content)
       if not shown then
         vim.notify(fail_prefix .. " display failed: " .. tostring(show_err), vim.log.levels.ERROR)
         return
       end
-      if after_success then after_success(content) end
+      if after_success then
+        after_success(content)
+      end
     else
       vim.notify(fail_prefix .. " failed: " .. tostring(model_err or "empty response"), vim.log.levels.ERROR)
     end
@@ -246,7 +305,9 @@ end
 local function yank_text(text, notify_message)
   vim.fn.setreg('"', text)
   pcall(vim.fn.setreg, "+", text)
-  if notify_message then vim.notify(notify_message) end
+  if notify_message then
+    vim.notify(notify_message)
+  end
 end
 
 function M.yank_suggestion_prompt(suggestion)
@@ -271,7 +332,9 @@ function M.ask(question, range)
 end
 
 function M.review()
-  if model_disabled() then return end
+  if model_disabled() then
+    return
+  end
   git.diff_async(state.data.root, nil, config.get().context.max_diff_bytes, function(diff_text)
     diff_text = vim.trim(diff_text or "")
     if diff_text == "" then
@@ -289,14 +352,22 @@ end
 
 local function draft_commit_message(diff_text, staged)
   local prompts = require("master-hand.prompts")
-  show_model_text("Master Hand Commit Message", prompts.commit_message(diff_text, staged), "Drafting commit message...", "Master Hand commit message", function(content)
-    yank_text(content)
-    vim.notify("commit message drafted (yanked)")
-  end)
+  show_model_text(
+    "Master Hand Commit Message",
+    prompts.commit_message(diff_text, staged),
+    "Drafting commit message...",
+    "Master Hand commit message",
+    function(content)
+      yank_text(content)
+      vim.notify("commit message drafted (yanked)")
+    end
+  )
 end
 
 function M.commit_msg()
-  if model_disabled() then return end
+  if model_disabled() then
+    return
+  end
   local max_bytes = config.get().context.max_diff_bytes
   git.staged_diff_async(state.data.root, max_bytes, function(staged_diff)
     staged_diff = vim.trim(staged_diff or "")
@@ -316,7 +387,9 @@ function M.commit_msg()
 end
 
 function M.explain(range)
-  if model_disabled() then return end
+  if model_disabled() then
+    return
+  end
   local bufnr = vim.api.nvim_get_current_buf()
   if range then
     -- Range form explains the selected code; diagnostics inside it are optional extras.
@@ -341,7 +414,9 @@ function M.explain(range)
   end
   local cursor_line0 = vim.api.nvim_win_get_cursor(0)[1] - 1
   local diagnostics = vim.diagnostic.get(bufnr, { lnum = cursor_line0 })
-  if #diagnostics == 0 then diagnostics = vim.diagnostic.get(bufnr) end
+  if #diagnostics == 0 then
+    diagnostics = vim.diagnostic.get(bufnr)
+  end
   local diag = diagnostics[1]
   if not diag then
     vim.notify("no diagnostics in buffer")
@@ -352,7 +427,9 @@ function M.explain(range)
   local end_line = math.min(total, (diag.lnum or cursor_line0) + 11)
   local raw = vim.api.nvim_buf_get_lines(bufnr, start_line, end_line, false)
   local numbered = {}
-  for i, line in ipairs(raw) do table.insert(numbered, tostring(start_line + i) .. ": " .. line) end
+  for i, line in ipairs(raw) do
+    table.insert(numbered, tostring(start_line + i) .. ": " .. line)
+  end
   local meta = {
     file = vim.api.nvim_buf_get_name(bufnr),
     filetype = vim.bo[bufnr].filetype,
@@ -360,7 +437,12 @@ function M.explain(range)
     column = (diag.col or 0) + 1,
   }
   local prompts = require("master-hand.prompts")
-  show_model_text("Master Hand Explain", prompts.explain(diag, table.concat(numbered, "\n"), meta), "Explaining diagnostic...", "Master Hand explain")
+  show_model_text(
+    "Master Hand Explain",
+    prompts.explain(diag, table.concat(numbered, "\n"), meta),
+    "Explaining diagnostic...",
+    "Master Hand explain"
+  )
 end
 
 local function refresh_steered_suggestions()
@@ -455,7 +537,9 @@ local function quickfix_open(title, items)
 end
 
 local function root_file(root, file)
-  if not file or file == "" or file:match("^/") then return file end
+  if not file or file == "" or file:match("^/") then
+    return file
+  end
   return (root or vim.uv.cwd()) .. "/" .. file
 end
 
@@ -513,10 +597,14 @@ end
 
 local function feedback_label(id)
   for _, s in ipairs(state.data.suggestions or {}) do
-    if s.id == id then return s.title or id end
+    if s.id == id then
+      return s.title or id
+    end
   end
   local last = state.data.last_dismissed
-  if last and last.suggestion and last.suggestion.id == id then return last.suggestion.title or id end
+  if last and last.suggestion and last.suggestion.id == id then
+    return last.suggestion.title or id
+  end
   return id
 end
 
@@ -534,7 +622,9 @@ function M.history()
   table.sort(ids)
   for _, id in ipairs(ids) do
     local action = feedback[id]
-    if counts[action] ~= nil then counts[action] = counts[action] + 1 end
+    if counts[action] ~= nil then
+      counts[action] = counts[action] + 1
+    end
     table.insert(lines, string.format("%s  %s", action, feedback_label(id)))
   end
   table.insert(lines, string.format("summary: accepted=%d dismissed=%d postponed=%d", counts.accepted, counts.dismissed, counts.postponed))
@@ -555,7 +645,9 @@ end
 
 function M.reset(what)
   what = vim.trim(what or "")
-  if what == "" then what = "all" end
+  if what == "" then
+    what = "all"
+  end
   local valid = { goals = true, suggestions = true, all = true }
   if not valid[what] then
     vim.notify("Master Hand reset expects one of: goals, suggestions, all", vim.log.levels.WARN)
@@ -579,7 +671,9 @@ function M.reset(what)
     state.data.feedback = {}
   end
   save_state()
-  if ui.is_open() then ui.render() end
+  if ui.is_open() then
+    ui.render()
+  end
   vim.notify("Master Hand reset " .. what)
 end
 
@@ -656,7 +750,9 @@ function M.suggestion_menu(suggestion)
   local send_label = (config.get().agent or {}).enabled and "send to agent" or "accept"
   local actions_list = { send_label, "open file", "view details", "yank prompt", "dismiss", "postpone" }
   vim.ui.select(actions_list, { prompt = suggestion.title or "Suggestion action" }, function(action)
-    if not action then return end
+    if not action then
+      return
+    end
     if action == send_label then
       send_suggestion(suggestion)
     elseif action == "open file" then
@@ -684,7 +780,9 @@ function M.pick()
       return string.format("%s (%.2f)", s.title or "untitled", s.confidence or 0)
     end,
   }, function(choice)
-    if choice then M.suggestion_menu(choice) end
+    if choice then
+      M.suggestion_menu(choice)
+    end
   end)
 end
 
@@ -739,14 +837,23 @@ function M.pending()
   ui.open()
 end
 
+local function command_risk(argv)
+  local interpreters = { python = true, lua = true, nvim = true, sh = true, bash = true, zsh = true, fish = true }
+  if interpreters[argv[1]] then
+    return "interpreter"
+  end
+  return nil
+end
+
 function M.run_command(args)
   local argv, err = runner.validate(args)
   if not argv then
     vim.notify("Command rejected: " .. err, vim.log.levels.ERROR)
     return
   end
-  local action = actions.create({ type = "command", title = "Run command", argv = argv })
-  vim.notify("Command pending approval: " .. action.id)
+  local risk = command_risk(argv)
+  local action = actions.create({ type = "command", title = "Run command", argv = argv, risk = risk })
+  vim.notify("Command pending approval: " .. action.id .. (risk and (" (risk: " .. risk .. ")") or ""))
   ui.render()
 end
 

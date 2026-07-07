@@ -10,14 +10,18 @@ local M = {}
 
 -- Return loaded buffers inside repo root, filtered through project ignores.
 local function open_buffers(root)
-  if not config.get().observation.buffers then return {} end
+  if not config.get().observation.buffers then
+    return {}
+  end
   local items = {}
   for _, bufnr in ipairs(vim.api.nvim_list_bufs()) do
     if vim.api.nvim_buf_is_loaded(bufnr) then
       local name = vim.api.nvim_buf_get_name(bufnr)
       if name ~= "" and (not root or name == root or name:find(path.normalize(root) .. "/", 1, true) == 1) then
         local rel = path.relative(root, name)
-        if not path.is_ignored(rel, config.get().ignore) then table.insert(items, rel) end
+        if not path.is_ignored(rel, config.get().ignore) then
+          table.insert(items, rel)
+        end
       end
     end
   end
@@ -26,13 +30,18 @@ end
 
 -- Collapse Neovim diagnostics into counts so prompts/UI stay compact.
 local function diagnostics()
-  if not config.get().observation.diagnostics then return { errors=0, warnings=0, info=0, hints=0, files={} } end
+  if not config.get().observation.diagnostics then
+    return { errors = 0, warnings = 0, info = 0, hints = 0, files = {} }
+  end
   local counts = { errors = 0, warnings = 0, info = 0, hints = 0, files = {} }
   for _, d in ipairs(vim.diagnostic.get()) do
     local name = vim.api.nvim_buf_get_name(d.bufnr)
     local file = path.relative(state.data.root, name)
-    counts.files[file] = counts.files[file] or { errors=0, warnings=0, info=0, hints=0 }
-    local bucket = d.severity == vim.diagnostic.severity.ERROR and "errors" or d.severity == vim.diagnostic.severity.WARN and "warnings" or d.severity == vim.diagnostic.severity.INFO and "info" or "hints"
+    counts.files[file] = counts.files[file] or { errors = 0, warnings = 0, info = 0, hints = 0 }
+    local bucket = d.severity == vim.diagnostic.severity.ERROR and "errors"
+      or d.severity == vim.diagnostic.severity.WARN and "warnings"
+      or d.severity == vim.diagnostic.severity.INFO and "info"
+      or "hints"
     counts[bucket] = counts[bucket] + 1
     counts.files[file][bucket] = counts.files[file][bucket] + 1
   end
@@ -41,28 +50,42 @@ end
 
 local function changed_file_names(changed)
   local out = {}
-  for _, item in ipairs(changed or {}) do table.insert(out, item.file or item) end
+  for _, item in ipairs(changed or {}) do
+    table.insert(out, item.file or item)
+  end
   return out
 end
 
 local function recent_edits(root)
-  if not config.get().observation.edits then return {} end
+  if not config.get().observation.edits then
+    return {}
+  end
   local out = {}
   for _, edit in ipairs(state.data.recent_edits or {}) do
     local rel = path.relative(root, edit.file)
-    if not path.is_ignored(rel, config.get().ignore) then table.insert(out, { file = rel, line = edit.line, time = edit.time }) end
+    if not path.is_ignored(rel, config.get().ignore) then
+      table.insert(out, { file = rel, line = edit.line, time = edit.time })
+    end
   end
   return out
 end
 
 local function current_buffer(root, bufnr)
-  if not config.get().observation.buffers then return nil end
+  if not config.get().observation.buffers then
+    return nil
+  end
   bufnr = bufnr or vim.api.nvim_get_current_buf()
-  if not vim.api.nvim_buf_is_loaded(bufnr) then return nil end
+  if not vim.api.nvim_buf_is_loaded(bufnr) then
+    return nil
+  end
   local name = vim.api.nvim_buf_get_name(bufnr)
-  if name == "" or (root and name ~= root and name:find(path.normalize(root) .. "/", 1, true) ~= 1) then return nil end
+  if name == "" or (root and name ~= root and name:find(path.normalize(root) .. "/", 1, true) ~= 1) then
+    return nil
+  end
   local rel = path.relative(root, name)
-  if path.is_ignored(rel, config.get().ignore) then return nil end
+  if path.is_ignored(rel, config.get().ignore) then
+    return nil
+  end
 
   local max_bytes = ((config.get().context or {}).max_file_bytes or 12000)
   local lines, bytes, truncated = {}, 0, false
@@ -70,7 +93,9 @@ local function current_buffer(root, bufnr)
     local add = #line + (#lines > 0 and 1 or 0)
     if bytes + add > max_bytes then
       local remain = math.max(0, max_bytes - bytes - (#lines > 0 and 1 or 0))
-      if remain > 0 then table.insert(lines, line:sub(1, remain)) end
+      if remain > 0 then
+        table.insert(lines, line:sub(1, remain))
+      end
       truncated = true
       break
     end
@@ -104,7 +129,9 @@ local function infer_goal(edits, changed, diagnostics, current)
     local edit = edits[1]
     if edit and edit.line and edit.line ~= "" then
       local text = edit.line:gsub("^%s*[%-%/%*#]+%s*", ""):gsub("%s+", " ")
-      if #text > 90 then text = text:sub(1, 87) .. "..." end
+      if #text > 90 then
+        text = text:sub(1, 87) .. "..."
+      end
       short_goal = "Continue implementing: " .. text
     elseif #changed > 0 then
       short_goal = "Review and complete changes in " .. table.concat(changed_file_names(changed), ", ")
@@ -142,8 +169,15 @@ local function apply_goals(edits, changed, diag, current)
 end
 
 local function git_status_text(changed)
-  if not config.get().observation.git then return "" end
-  return table.concat(vim.tbl_map(function(item) return string.format("%s %s", item.status, item.file) end, changed), "\n")
+  if not config.get().observation.git then
+    return ""
+  end
+  return table.concat(
+    vim.tbl_map(function(item)
+      return string.format("%s %s", item.status, item.file)
+    end, changed),
+    "\n"
+  )
 end
 
 -- Main context object. Keep deterministic/local; do not call providers from here.
@@ -177,7 +211,11 @@ function M.snapshot(opts)
     diff = (not quick and config.get().observation.git) and git.diff(root, nil, config.get().context.max_diff_bytes) or "",
     repo_files = quick and {} or git.ls_files(root, config.get().context.max_files),
     repo_index = (not quick and config.get().context.include_index) and index.build(root) or {},
-    related = (not quick and config.get().context.include_related_files) and search.related_to_goal(root, table.concat({ goals.short_term_goal or "", goals.long_term_goal or "" }, " "), config.get().context.max_search_results) or {},
+    related = (not quick and config.get().context.include_related_files) and search.related_to_goal(
+      root,
+      table.concat({ goals.short_term_goal or "", goals.long_term_goal or "" }, " "),
+      config.get().context.max_search_results
+    ) or {},
     symbols = (not quick and config.get().context.include_symbols) and search.symbols() or {},
     feedback = state.data.feedback,
   }
@@ -186,9 +224,13 @@ function M.snapshot(opts)
 end
 
 local function first_n(list, n)
-  if not n or #list <= n then return list end
+  if not n or #list <= n then
+    return list
+  end
   local out = {}
-  for i = 1, n do out[i] = list[i] end
+  for i = 1, n do
+    out[i] = list[i]
+  end
   return out
 end
 
@@ -247,8 +289,12 @@ local function build_async(quick, bufnr, done)
     local pending = 1
     local function arrive()
       pending = pending - 1
-      if pending > 0 then return end
-      vim.schedule(function() finish(root, branch, changed, all_files, diff_text, related, edits, diag, goals, current) end)
+      if pending > 0 then
+        return
+      end
+      vim.schedule(function()
+        finish(root, branch, changed, all_files, diff_text, related, edits, diag, goals, current)
+      end)
     end
     if not quick and observe_git then
       pending = pending + 1
@@ -259,10 +305,15 @@ local function build_async(quick, bufnr, done)
     end
     if not quick and cfg.context.include_related_files then
       pending = pending + 1
-      search.related_to_goal_async(root, table.concat({ goals.short_term_goal or "", goals.long_term_goal or "" }, " "), cfg.context.max_search_results, function(hits)
-        related = hits
-        arrive()
-      end)
+      search.related_to_goal_async(
+        root,
+        table.concat({ goals.short_term_goal or "", goals.long_term_goal or "" }, " "),
+        cfg.context.max_search_results,
+        function(hits)
+          related = hits
+          arrive()
+        end
+      )
     end
     arrive()
   end
@@ -274,23 +325,40 @@ local function build_async(quick, bufnr, done)
     local pending = 1
     local function arrive()
       pending = pending - 1
-      if pending > 0 then return end
-      vim.schedule(function() stage_goal(root, branch, changed, all_files) end)
+      if pending > 0 then
+        return
+      end
+      vim.schedule(function()
+        stage_goal(root, branch, changed, all_files)
+      end)
     end
     if not quick then
       pending = pending + 2
-      git.branch_async(root, function(name) branch = name; arrive() end)
-      git.ls_files_async(root, files_limit, function(files) all_files = files; arrive() end)
+      git.branch_async(root, function(name)
+        branch = name
+        arrive()
+      end)
+      git.ls_files_async(root, files_limit, function(files)
+        all_files = files
+        arrive()
+      end)
     end
     if observe_git then
       pending = pending + 1
-      git.changed_files_async(root, function(items) changed = items; arrive() end)
+      git.changed_files_async(root, function(items)
+        changed = items
+        arrive()
+      end)
     end
     arrive()
   end
 
   local root = state.data.root
-  if root then stage_repo(root) else git.root_async(stage_repo) end
+  if root then
+    stage_repo(root)
+  else
+    git.root_async(stage_repo)
+  end
 end
 
 -- Reentrancy: rapid timer fires coalesce instead of stacking snapshot chains.
@@ -307,7 +375,11 @@ start_run = function(quick, bufnr)
   build_async(quick, bufnr, function(snap)
     local served, remaining = {}, {}
     for _, waiter in ipairs(waiters) do
-      if not quick or waiter.quick then table.insert(served, waiter) else table.insert(remaining, waiter) end
+      if not quick or waiter.quick then
+        table.insert(served, waiter)
+      else
+        table.insert(remaining, waiter)
+      end
     end
     waiters = remaining
     inflight = false
@@ -315,9 +387,13 @@ start_run = function(quick, bufnr)
     -- skip the follow-up run queued full waiters rely on.
     for _, waiter in ipairs(served) do
       local ok, err = pcall(waiter.cb, snap)
-      if not ok then vim.notify("Master Hand snapshot callback failed: " .. tostring(err), vim.log.levels.ERROR) end
+      if not ok then
+        vim.notify("Master Hand snapshot callback failed: " .. tostring(err), vim.log.levels.ERROR)
+      end
     end
-    if not inflight and #waiters > 0 then start_run(false, waiters[1].bufnr) end
+    if not inflight and #waiters > 0 then
+      start_run(false, waiters[1].bufnr)
+    end
   end)
 end
 
@@ -328,13 +404,27 @@ function M.snapshot_async(opts, cb)
   opts = opts or {}
   cb = cb or function() end
   table.insert(waiters, { cb = cb, quick = opts.quick == true, bufnr = opts.bufnr })
-  if inflight then return end
+  if inflight then
+    return
+  end
   start_run(opts.quick == true, opts.bufnr)
 end
 
 function M.summary(snap)
   snap = snap or M.snapshot()
-  return string.format("root=%s branch=%s next_step=%s (%s) direction=%s (%s) buffers=%d changed=%d diagnostics=%dE/%dW", snap.root or "?", snap.branch or "?", snap.short_term_goal or snap.goal or "none", snap.short_term_goal_source or snap.goal_source or "inferred", snap.long_term_goal or "none", snap.long_term_goal_source or "inferred", #snap.open_buffers, #snap.changed_files, snap.diagnostics.errors, snap.diagnostics.warnings)
+  return string.format(
+    "root=%s branch=%s next_step=%s (%s) direction=%s (%s) buffers=%d changed=%d diagnostics=%dE/%dW",
+    snap.root or "?",
+    snap.branch or "?",
+    snap.short_term_goal or snap.goal or "none",
+    snap.short_term_goal_source or snap.goal_source or "inferred",
+    snap.long_term_goal or "none",
+    snap.long_term_goal_source or "inferred",
+    #snap.open_buffers,
+    #snap.changed_files,
+    snap.diagnostics.errors,
+    snap.diagnostics.warnings
+  )
 end
 
 -- One short status line; goals render in the sidebar's Steering section.

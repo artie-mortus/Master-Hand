@@ -1,11 +1,15 @@
 -- Normalizes untrusted suggestion tables into one safe internal shape.
 local M = {}
-local allowed = { advice=true, proposed_edit=true, command=true }
+local allowed = { advice = true, proposed_edit = true, command = true }
 
 function M.suggestion(item)
-  if type(item) ~= "table" then return nil end
+  if type(item) ~= "table" then
+    return nil
+  end
   local title = tostring(item.title or "")
-  if title == "" then return nil end
+  if title == "" then
+    return nil
+  end
   local action_type = allowed[item.action_type] and item.action_type or "advice"
   return {
     id = tostring(item.id or title:gsub("%s+", "-"):lower()),
@@ -23,10 +27,14 @@ end
 
 function M.list(items)
   local out = {}
-  if type(items) ~= "table" then return out end
+  if type(items) ~= "table" then
+    return out
+  end
   for _, item in ipairs(items) do
     local ok = M.suggestion(item)
-    if ok then table.insert(out, ok) end
+    if ok then
+      table.insert(out, ok)
+    end
   end
   return out
 end

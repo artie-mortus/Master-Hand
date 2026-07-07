@@ -17,7 +17,9 @@ local git = require("master-hand.git")
 local health = require("master-hand.health")
 local testcmd = require("master-hand.testcmd")
 
-local function assert_eq(a, b, msg) assert(vim.deep_equal(a, b), (msg or "assert_eq") .. ": " .. vim.inspect(a) .. " ~= " .. vim.inspect(b)) end
+local function assert_eq(a, b, msg)
+  assert(vim.deep_equal(a, b), (msg or "assert_eq") .. ": " .. vim.inspect(a) .. " ~= " .. vim.inspect(b))
+end
 
 config.setup({ storage = { enabled = false } })
 assert_eq(type(health.check), "function", "health module exports check")
@@ -49,7 +51,9 @@ local original_storage_state_file = storage.state_file
 local storage_dir = vim.fn.tempname()
 vim.fn.mkdir(storage_dir, "p")
 storage.state_file = function(root)
-  if root == nil or root == "" then return storage_dir .. "/state.json" end
+  if root == nil or root == "" then
+    return storage_dir .. "/state.json"
+  end
   return storage_dir .. "/" .. root:gsub("[^%w%-_]", "_") .. ".json"
 end
 local file_a, file_b = storage.state_file(root_a), storage.state_file(root_b)
@@ -72,13 +76,13 @@ end
 git_ok({ "git", "init" })
 git_ok({ "git", "config", "user.email", "master-hand@example.invalid" })
 git_ok({ "git", "config", "user.name", "Master Hand Test" })
-vim.fn.writefile({ "return 1" }, tmp_repo .. "/quoted \"old\".lua")
+vim.fn.writefile({ "return 1" }, tmp_repo .. '/quoted "old".lua')
 git_ok({ "git", "add", "." })
 git_ok({ "git", "commit", "-m", "init" })
-git_ok({ "git", "mv", "quoted \"old\".lua", "quoted \"new\".lua" })
+git_ok({ "git", "mv", 'quoted "old".lua', 'quoted "new".lua' })
 local changed = git.changed_files(tmp_repo)
 assert_eq(#changed, 1, "git status parser handles quoted rename")
-assert_eq(changed[1].file, "quoted \"new\".lua", "git status parser returns renamed target")
+assert_eq(changed[1].file, 'quoted "new".lua', "git status parser returns renamed target")
 
 vim.fn.writefile({ "SECRET_TOKEN=hunter2" }, tmp_repo .. "/.env")
 vim.fn.writefile({ "return 2" }, tmp_repo .. "/ok.lua")
@@ -88,7 +92,9 @@ git.staged_diff_async(tmp_repo, nil, function(out)
   staged_diff_out = out
   staged_diff_done = true
 end)
-vim.wait(5000, function() return staged_diff_done end)
+vim.wait(5000, function()
+  return staged_diff_done
+end)
 assert(staged_diff_done, "staged_diff_async calls back")
 assert(staged_diff_out:match("ok%.lua"), "staged diff includes normal staged files")
 assert(not staged_diff_out:match("hunter2"), "staged diff excludes ignored .env content")
@@ -138,7 +144,14 @@ assert_eq(vim.api.nvim_win_get_width(ui.win), 30, "manual width survives refresh
 ui.user_width = nil
 ui.apply_width()
 assert_eq(vim.api.nvim_win_get_width(ui.win), 46, "clearing user width restores configured width")
-state.set_suggestions({ schema.suggestion({ title = "Preview me", reason = "This reason should render from cached state only.", files = { "lua/master-hand/ui.lua" }, next_action = "inspect float" }) })
+state.set_suggestions({
+  schema.suggestion({
+    title = "Preview me",
+    reason = "This reason should render from cached state only.",
+    files = { "lua/master-hand/ui.lua" },
+    next_action = "inspect float",
+  }),
+})
 ui.render()
 local sidebar_lines = vim.api.nvim_buf_get_lines(ui.buf, 0, -1, false)
 for i, line in ipairs(sidebar_lines) do
@@ -174,6 +187,12 @@ local layout = table.concat(vim.api.nvim_buf_get_lines(ui.buf, 0, -1, false), "\
 assert(layout:match("Steering"), "sidebar always shows Steering section")
 assert(layout:match("  next: "), "sidebar shows short-term goal")
 assert(layout:match("  direction: "), "sidebar shows long-term goal")
+assert(layout:match("model status:"), "sidebar shows model/auth status")
+state.data.last_model_error = "boom"
+ui.render()
+layout = table.concat(vim.api.nvim_buf_get_lines(ui.buf, 0, -1, false), "\n")
+assert(layout:match("model last error: boom"), "sidebar shows last model error")
+state.data.last_model_error = nil
 assert(not layout:match("Pending approvals"), "empty pending approvals section hidden")
 assert(not layout:match("root:"), "sidebar summary drops root path")
 assert(not layout:match("buffers="), "sidebar summary drops buffer counts")
@@ -222,33 +241,59 @@ assert(not ok and err:match("argv/list"), "shell strings rejected")
 
 local original_system = vim.system
 vim.system = function()
-  return { wait = function() return { code = 1, signal = 0, stdout = "", stderr = "boom" } end }
+  return {
+    wait = function()
+      return { code = 1, signal = 0, stdout = "", stderr = "boom" }
+    end,
+  }
 end
 local ran, rerr = runner.run(vim.fn.getcwd(), { "git", "status" })
 assert(not ran and rerr:match("exit 1: boom"), "failed approved commands return an error")
 vim.system = function()
-  return { wait = function() return { code = 124, signal = 15, stdout = "", stderr = "" } end }
+  return {
+    wait = function()
+      return { code = 124, signal = 15, stdout = "", stderr = "" }
+    end,
+  }
 end
-local content, perr = providers.complete({}, { provider = "openai_compatible", endpoint = "http://example.invalid", name = "x", timeout_ms = 1234 })
+local content, perr = providers.complete(
+  {},
+  { provider = "openai_compatible", endpoint = "http://example.invalid", name = "x", timeout_ms = 1234 }
+)
 assert(not content and perr:match("timed out after 1%.2s"), "provider timeout includes actionable error")
 vim.system = function()
-  return { wait = function() return { code = 0, signal = 0, stdout = '{"choices":[{"message":{"content":"[]"}}]}', stderr = "" } end }
+  return {
+    wait = function()
+      return { code = 0, signal = 0, stdout = '{"choices":[{"message":{"content":"[]"}}]}', stderr = "" }
+    end,
+  }
 end
 content, perr = providers.complete({}, { provider = "openai_compatible", endpoint = "http://example.invalid", name = "x" })
 assert_eq(content, "[]", "provider returns content")
 assert_eq(perr, nil, "successful provider call has nil error")
 vim.system = function()
-  return { wait = function() return { code = 0, signal = 0, stdout = "null", stderr = "" } end }
+  return {
+    wait = function()
+      return { code = 0, signal = 0, stdout = "null", stderr = "" }
+    end,
+  }
 end
 content, perr = providers.complete({}, { provider = "openai_compatible", endpoint = "http://example.invalid", name = "x" })
 assert(not content and perr:match("unexpected JSON type"), "JSON null response returns error instead of crashing")
 local secret_call = nil
 vim.system = function(argv_arg, opts_arg)
   secret_call = { argv = argv_arg, opts = opts_arg }
-  return { wait = function() return { code = 0, signal = 0, stdout = '{"choices":[{"message":{"content":"ok"}}]}', stderr = "" } end }
+  return {
+    wait = function()
+      return { code = 0, signal = 0, stdout = '{"choices":[{"message":{"content":"ok"}}]}', stderr = "" }
+    end,
+  }
 end
 vim.env.MASTER_HAND_TEST_SECRET_KEY = "sk-super-secret"
-content, perr = providers.complete({}, { provider = "openai_compatible", endpoint = "http://example.invalid", name = "x", api_key_env = "MASTER_HAND_TEST_SECRET_KEY" })
+content, perr = providers.complete(
+  {},
+  { provider = "openai_compatible", endpoint = "http://example.invalid", name = "x", api_key_env = "MASTER_HAND_TEST_SECRET_KEY" }
+)
 assert_eq(content, "ok", "provider call with key succeeds")
 assert(not table.concat(secret_call.argv, " "):match("sk%-super%-secret"), "api key never appears in process argv")
 assert(secret_call.opts.stdin and secret_call.opts.stdin:match("sk%-super%-secret"), "api key passes via curl config on stdin")
@@ -258,10 +303,17 @@ vim.env.MASTER_HAND_TEST_SECRET_KEY = nil
 local big_call = nil
 vim.system = function(argv_arg, opts_arg)
   big_call = { argv = argv_arg, opts = opts_arg }
-  return { wait = function() return { code = 0, signal = 0, stdout = '{"choices":[{"message":{"content":"ok"}}]}', stderr = "" } end }
+  return {
+    wait = function()
+      return { code = 0, signal = 0, stdout = '{"choices":[{"message":{"content":"ok"}}]}', stderr = "" }
+    end,
+  }
 end
 local big_message = string.rep("x", 300000)
-content, perr = providers.complete({ { role = "user", content = big_message } }, { provider = "openai_compatible", endpoint = "http://example.invalid", name = "x" })
+content, perr = providers.complete(
+  { { role = "user", content = big_message } },
+  { provider = "openai_compatible", endpoint = "http://example.invalid", name = "x" }
+)
 assert_eq(content, "ok", "provider call with large body succeeds")
 for _, arg in ipairs(big_call.argv) do
   assert(#arg < 4096, "no argv element carries the request body: " .. #arg .. " bytes")
@@ -283,33 +335,55 @@ vim.system = function(argv_arg, opts_arg)
   else
     stdout = body:match('"model":"cloud"') and '{"choices":[{"message":{"content":"cloud ok"}}]}' or '{"message":{"content":"local ok"}}'
   end
-  return { wait = function() return { code = 0, signal = 0, stdout = stdout, stderr = "" } end }
+  return {
+    wait = function()
+      return { code = 0, signal = 0, stdout = stdout, stderr = "" }
+    end,
+  }
 end
-content, perr = providers.complete({}, { selection = "auto", cloud_policy = "fallback", ranked = {
-  { provider = "openai", name = "cloud", rank = 99 },
-  { provider = "ollama", name = "local", rank = 10, is_local = true },
-} })
+content, perr = providers.complete({}, {
+  selection = "auto",
+  cloud_policy = "fallback",
+  ranked = {
+    { provider = "openai", name = "cloud", rank = 99 },
+    { provider = "ollama", name = "local", rank = 10, is_local = true },
+  },
+})
 assert_eq(content, "local ok", "cloud-ranked routing can choose local model")
 assert(routed_calls[1]:match('"model":"cloud"') and routed_calls[1]:match("model candidate"), "cloud model ranks candidates first")
 assert(routed_calls[2]:match('"model":"local"'), "ranker-selected local model runs after cloud ranking")
 routed_calls = {}
-content, perr = providers.complete({}, { selection = "auto", cloud_policy = "best", ranked = {
-  { provider = "openai", name = "cloud", rank = 99 },
-  { provider = "ollama", name = "local", rank = 10, is_local = true },
-} })
+content, perr = providers.complete({}, {
+  selection = "auto",
+  cloud_policy = "best",
+  ranked = {
+    { provider = "openai", name = "cloud", rank = 99 },
+    { provider = "ollama", name = "local", rank = 10, is_local = true },
+  },
+})
 assert_eq(content, "cloud ok", "cloud-ranked routing can choose cloud model")
-assert(routed_calls[1]:match('"model":"cloud"') and routed_calls[1]:match("model candidate"), "cloud model ranks best-policy candidates first")
+assert(
+  routed_calls[1]:match('"model":"cloud"') and routed_calls[1]:match("model candidate"),
+  "cloud model ranks best-policy candidates first"
+)
 assert(routed_calls[2]:match('"model":"cloud"'), "ranker-selected cloud model runs after ranking")
 routed_calls = {}
-content, perr = providers.complete({}, { selection = "fixed", provider = "ollama", name = "local", ranked = {
-  { provider = "openai", name = "cloud", rank = 99 },
-} })
+content, perr = providers.complete(
+  {},
+  { selection = "fixed", provider = "ollama", name = "local", ranked = {
+    { provider = "openai", name = "cloud", rank = 99 },
+  } }
+)
 assert_eq(content, "local ok", "fixed selection bypasses ranked routing")
 assert_eq(#routed_calls, 1, "fixed selection skips cloud ranking")
 local cli_call = nil
 vim.system = function(argv_arg, opts_arg)
   cli_call = { argv = argv_arg, opts = opts_arg }
-  return { wait = function() return { code = 0, signal = 0, stdout = "cli ok\n", stderr = "" } end }
+  return {
+    wait = function()
+      return { code = 0, signal = 0, stdout = "cli ok\n", stderr = "" }
+    end,
+  }
 end
 content, perr = providers.complete({ { role = "user", content = "hi" } }, { provider = "claude" })
 assert_eq(content, "cli ok", "subscription cli provider returns stdout")
@@ -325,7 +399,11 @@ assert_eq(perr, nil, "successful Pi provider call has nil error")
 vim.system = original_system
 
 -- parse_model_ids handles both {data={{id=...}}} and ollama-tags {models={{name=...}}} shapes
-assert_eq(providers.parse_model_ids({ data = { { id = "claude-a" }, { id = "claude-b" } } })[2], "claude-b", "parse_model_ids reads data[].id")
+assert_eq(
+  providers.parse_model_ids({ data = { { id = "claude-a" }, { id = "claude-b" } } })[2],
+  "claude-b",
+  "parse_model_ids reads data[].id"
+)
 assert_eq(providers.parse_model_ids({ models = { { name = "gpt-oss:120b" } } })[1], "gpt-oss:120b", "parse_model_ids reads models[].name")
 assert_eq(providers.parse_model_ids({ data = {} }), nil, "parse_model_ids returns nil for empty list")
 assert_eq(providers.parse_model_ids("nope"), nil, "parse_model_ids returns nil for junk")
@@ -334,7 +412,13 @@ assert_eq(providers.parse_model_ids("nope"), nil, "parse_model_ids returns nil f
 local dev_catalog = {
   anthropic = {
     models = {
-      ["claude-x"] = { id = "claude-x", reasoning = true, limit = { context = 1000000, output = 128000 }, cost = { input = 5, output = 25 }, release_date = "2026-01-01" },
+      ["claude-x"] = {
+        id = "claude-x",
+        reasoning = true,
+        limit = { context = 1000000, output = 128000 },
+        cost = { input = 5, output = 25 },
+        release_date = "2026-01-01",
+      },
       ["claude-y"] = { release_date = "2025-01-01" },
     },
   },
@@ -361,7 +445,9 @@ local listed_items, listed_err
 providers.list_models({ provider = "anthropic" }, function(items, lerr)
   listed_items, listed_err = items or false, lerr
 end)
-vim.wait(2000, function() return listed_items ~= nil end)
+vim.wait(2000, function()
+  return listed_items ~= nil
+end)
 assert_eq(listed_items[1].id, "claude-x", "list_models serves models.dev metadata items without an api key")
 assert_eq(listed_err, nil, "successful models.dev list has nil error")
 assert(vim.tbl_contains(list_cmds[1].argv, "https://models.dev/api.json"), "list_models fetches the models.dev catalog")
@@ -372,13 +458,21 @@ listed_items = nil
 providers.list_models({ provider = "openai_compatible" }, function(items, lerr)
   listed_items, listed_err = items or false, lerr
 end)
-vim.wait(2000, function() return listed_items ~= nil end)
-assert(listed_items == false and #list_cmds == 2, "uncovered models.dev provider falls back to the direct endpoint without refetching the catalog")
+vim.wait(2000, function()
+  return listed_items ~= nil
+end)
+assert(
+  listed_items == false and #list_cmds == 2,
+  "uncovered models.dev provider falls back to the direct endpoint without refetching the catalog"
+)
 vim.system = original_system
 
 -- successful fetch persists the catalog to disk
 local cache_wrapper = vim.json.decode(table.concat(vim.fn.readfile(models_dev_cache_file), "\n"))
-assert(type(cache_wrapper.catalog.anthropic) == "table" and tonumber(cache_wrapper.fetched_at), "models.dev catalog is cached to disk with a timestamp")
+assert(
+  type(cache_wrapper.catalog.anthropic) == "table" and tonumber(cache_wrapper.fetched_at),
+  "models.dev catalog is cached to disk with a timestamp"
+)
 
 -- offline with a fresh disk cache: served from disk, no network attempt at all
 providers._reset_models_dev_cache()
@@ -392,7 +486,9 @@ listed_items, listed_err = nil, nil
 providers.list_models({ provider = "anthropic" }, function(items, lerr)
   listed_items, listed_err = items or false, lerr
 end)
-vim.wait(2000, function() return listed_items ~= nil end)
+vim.wait(2000, function()
+  return listed_items ~= nil
+end)
 assert_eq(listed_items[1].id, "claude-x", "fresh disk cache serves the catalog offline")
 assert_eq(#list_cmds, 0, "fresh disk cache skips the network entirely")
 vim.system = original_system
@@ -410,7 +506,9 @@ listed_items, listed_err = nil, nil
 providers.list_models({ provider = "anthropic" }, function(items, lerr)
   listed_items, listed_err = items or false, lerr
 end)
-vim.wait(2000, function() return listed_items ~= nil end)
+vim.wait(2000, function()
+  return listed_items ~= nil
+end)
 assert_eq(listed_items[1].id, "claude-x", "stale disk cache serves the catalog when the fetch fails")
 assert_eq(listed_err, nil, "stale-cache fallback is not an error")
 assert_eq(#list_cmds, 1, "stale disk cache still attempts a refresh first")
@@ -433,7 +531,9 @@ listed_items, listed_err = nil, nil
 providers.list_models({ provider = "anthropic", api_key = "sekrit" }, function(items, lerr)
   listed_items, listed_err = items or false, lerr
 end)
-vim.wait(2000, function() return listed_items ~= nil end)
+vim.wait(2000, function()
+  return listed_items ~= nil
+end)
 assert_eq(listed_items[1].id, "claude-z", "direct endpoint fallback returns ids when models.dev is unreachable")
 assert(vim.tbl_contains(list_cmds[2].argv, "https://api.anthropic.com/v1/models?limit=1000"), "fallback hits the provider model endpoint")
 assert(list_cmds[2].opts.stdin:match("x%-api%-key: sekrit"), "fallback sends key via stdin config, not argv")
@@ -448,7 +548,9 @@ listed_items, listed_err = nil, nil
 providers.list_models({ provider = "anthropic", api_key_env = "MASTER_HAND_TEST_MISSING_KEY" }, function(items, lerr)
   listed_items, listed_err = items or false, lerr
 end)
-vim.wait(2000, function() return listed_items ~= nil end)
+vim.wait(2000, function()
+  return listed_items ~= nil
+end)
 assert(listed_items == false and listed_err:match("api key missing"), "fallback without models.dev still requires the provider key")
 vim.system = original_system
 providers._reset_models_dev_cache()
@@ -457,7 +559,9 @@ listed_items, listed_err = nil, nil
 providers.list_models({ provider = "codex" }, function(items, lerr)
   listed_items, listed_err = items or false, lerr
 end)
-vim.wait(2000, function() return listed_items ~= nil end)
+vim.wait(2000, function()
+  return listed_items ~= nil
+end)
 assert(listed_items == false and listed_err:match("not supported"), "list_models rejects unsupported providers")
 vim.fn.delete(models_dev_cache_file)
 providers.models_dev_cache_file = nil
@@ -465,11 +569,21 @@ providers._reset_models_dev_cache()
 
 content, perr = providers.complete({}, { provider = "anthropic", name = "claude-sonnet-4-5", api_key_env = "MASTER_HAND_TEST_MISSING_KEY" })
 assert(not content and perr:match("api key missing"), "anthropic requires api key")
-content, perr = providers.complete({}, { provider = "openrouter", name = "anthropic/claude-sonnet-4.5", api_key_env = "MASTER_HAND_TEST_MISSING_KEY" })
+content, perr = providers.complete(
+  {},
+  { provider = "openrouter", name = "anthropic/claude-sonnet-4.5", api_key_env = "MASTER_HAND_TEST_MISSING_KEY" }
+)
 assert(not content and perr:match("openrouter api key missing"), "openrouter requires api key")
 vim.env.MASTER_HAND_TEST_OPENROUTER_KEY = "mh-secret"
-assert_eq(auth.key({ provider = "openrouter", api_key_env = "MASTER_HAND_TEST_OPENROUTER_KEY" }), "mh-secret", "auth reads provider key env")
-assert(auth.status({ provider = "openrouter", api_key_env = "MASTER_HAND_TEST_OPENROUTER_KEY" }):match("auth=set"), "auth status reports configured key")
+assert_eq(
+  auth.key({ provider = "openrouter", api_key_env = "MASTER_HAND_TEST_OPENROUTER_KEY" }),
+  "mh-secret",
+  "auth reads provider key env"
+)
+assert(
+  auth.status({ provider = "openrouter", api_key_env = "MASTER_HAND_TEST_OPENROUTER_KEY" }):match("auth=set"),
+  "auth status reports configured key"
+)
 vim.env.MASTER_HAND_TEST_OPENROUTER_KEY = nil
 content, perr = providers.complete({}, { provider = "none" })
 assert(not content and perr:match("disabled"), "provider none disables model calls")
@@ -477,13 +591,20 @@ content, perr = providers.complete({ { role = "user", content = "hi" } }, { prov
 assert(not content and perr:match("argv table"), "provider command strings rejected")
 vim.system = function(argv_arg, opts_arg)
   cli_call = { argv = argv_arg, opts = opts_arg }
-  return { wait = function() return { code = 0, signal = 0, stdout = "cli ok\n", stderr = "" } end }
+  return {
+    wait = function()
+      return { code = 0, signal = 0, stdout = "cli ok\n", stderr = "" }
+    end,
+  }
 end
 content, perr = providers.complete({ { role = "user", content = "hi" } }, { provider = "cli", command = { "my-cli", "run", "$" } })
 assert_eq(content, "cli ok", "cli provider accepts $ prompt shorthand")
 assert(cli_call.argv[3]:match("user:\nhi"), "$ argv element expands to the model prompt")
 assert_eq(cli_call.opts.stdin, nil, "$ counts as prompt placement; prompt not duplicated on stdin")
-content, perr = providers.complete({ { role = "user", content = "50% done" } }, { provider = "cli", command = { "my-cli", "run", "{prompt}" } })
+content, perr = providers.complete(
+  { { role = "user", content = "50% done" } },
+  { provider = "cli", command = { "my-cli", "run", "{prompt}" } }
+)
 assert(cli_call.argv[3]:match("50%% done"), "% in prompt stays literal through {prompt} substitution")
 vim.system = original_system
 local bad_login_argv, bad_login_err = auth.login_command({ provider = "codex", login_command = "codex login" })
@@ -501,15 +622,21 @@ end
 require("master-hand.suggestions").generate()
 local found_wrapped = false
 for _, sug in ipairs(state.data.suggestions) do
-  if sug.title == "Object wrapped suggestion" then found_wrapped = true end
+  if sug.title == "Object wrapped suggestion" then
+    found_wrapped = true
+  end
 end
 assert(found_wrapped, "provider JSON object suggestions list is unwrapped")
 require("master-hand.suggestions").clear_reply_cache()
-providers.complete = function() return vim.json.encode({ title = "plain object" }) end
+providers.complete = function()
+  return vim.json.encode({ title = "plain object" })
+end
 require("master-hand.suggestions").generate()
 local found_malformed = false
 for _, sug in ipairs(state.data.suggestions) do
-  if sug.id == "provider-parse-error" then found_malformed = true end
+  if sug.id == "provider-parse-error" then
+    found_malformed = true
+  end
 end
 assert(found_malformed, "plain provider JSON object surfaces malformed advice")
 providers.complete = original_provider_complete
@@ -540,7 +667,11 @@ config.setup({ proactivity = "passive", storage = { enabled = false }, ui = { fo
 ui.open()
 assert_eq(vim.api.nvim_get_current_win(), ui.win, "ui.focus=true focuses sidebar on open")
 ui.close()
-config.setup({ proactivity = "passive", storage = { enabled = false }, model = { provider = "auto", name = "old", endpoint = "http://old" } })
+config.setup({
+  proactivity = "passive",
+  storage = { enabled = false },
+  model = { provider = "auto", name = "old", endpoint = "http://old" },
+})
 assert_eq(type(mh.statusline()), "string", "statusline returns string")
 state.data.pending_actions = {}
 local status_action = actions.create({ type = "command", title = "Pending statusline", argv = { "git", "status" } })
@@ -608,7 +739,9 @@ local login_argv, termopen_called = nil, false
 local original_login_system, original_termopen = vim.system, vim.fn.termopen
 vim.system = function(argv_arg, _, cb_arg)
   login_argv = argv_arg
-  if cb_arg then cb_arg({ code = 0, signal = 0, stdout = "", stderr = "" }) end
+  if cb_arg then
+    cb_arg({ code = 0, signal = 0, stdout = "", stderr = "" })
+  end
   return { pid = 456 }
 end
 vim.fn.termopen = function()
@@ -636,7 +769,10 @@ local orig_ui_select = vim.ui.select
 vim.ui.select = function(items, _, on_choice)
   if type(items[1]) == "table" then
     for _, item in ipairs(items) do
-      if item.value == "anthropic" then on_choice(item); return end
+      if item.value == "anthropic" then
+        on_choice(item)
+        return
+      end
     end
   else
     assert_eq(items[1], "(type model name manually)", "model list picker offers manual entry escape hatch")
@@ -683,7 +819,17 @@ providers.complete_async = function(messages, _, cb)
   assert(messages[1].content:match("read%-only repo assistant"), ":MHAsk uses read-only system prompt")
   cb("answer")
 end
-state.data.last_context = { root = vim.fn.getcwd(), branch = "test", open_buffers = {}, changed_files = {}, diagnostics = { errors = 0, warnings = 0 }, related = {}, symbols = {}, repo_files = {}, repo_index = {} }
+state.data.last_context = {
+  root = vim.fn.getcwd(),
+  branch = "test",
+  open_buffers = {},
+  changed_files = {},
+  diagnostics = { errors = 0, warnings = 0 },
+  related = {},
+  symbols = {},
+  repo_files = {},
+  repo_index = {},
+}
 config.setup({ proactivity = "passive", storage = { enabled = false }, model = { provider = "auto" } })
 mh.ask("what is this repo")
 assert(ask_called, ":MHAsk calls async provider")
@@ -702,7 +848,9 @@ original_complete_async = providers.complete_async
 local original_diff_async = git.diff_async
 local original_staged_diff_async = git.staged_diff_async
 local notifications, shown_title, shown_text = {}, nil, nil
-vim.notify = function(msg, level) table.insert(notifications, { msg = msg, level = level }) end
+vim.notify = function(msg, level)
+  table.insert(notifications, { msg = msg, level = level })
+end
 ui.show_text = function(title, text)
   shown_title = title
   shown_text = text
@@ -711,7 +859,9 @@ config.setup({ proactivity = "passive", storage = { enabled = false }, model = {
 state.data.root = vim.fn.getcwd()
 state.data.last_context = { long_term_goal = "Ship tests", short_term_goal = "Review diff" }
 local review_called = false
-git.diff_async = function(_, _, _, cb) cb("diff --git a/a.lua b/a.lua\n+return 2") end
+git.diff_async = function(_, _, _, cb)
+  cb("diff --git a/a.lua b/a.lua\n+return 2")
+end
 providers.complete_async = function(messages, _, cb)
   review_called = true
   assert(messages[1].content:match("read%-only reviewer"), ":MHReview uses reviewer prompt")
@@ -723,7 +873,9 @@ assert_eq(shown_title, "Master Hand Review", ":MHReview show_text title")
 review_called = false
 shown_title = nil
 notifications = {}
-git.diff_async = function(_, _, _, cb) cb("   \n") end
+git.diff_async = function(_, _, _, cb)
+  cb("   \n")
+end
 mh.review()
 assert(not review_called, ":MHReview blank diff skips provider")
 assert(notifications[#notifications].msg:match("no uncommitted changes"), ":MHReview blank diff notifies")
@@ -733,7 +885,9 @@ providers.complete_async = function(messages, _, cb)
   assert(messages[1].content:match("conventional commit"), ":MHCommitMsg uses commit prompt")
   cb("feat: x")
 end
-git.staged_diff_async = function(_, _, cb) cb("staged diff") end
+git.staged_diff_async = function(_, _, cb)
+  cb("staged diff")
+end
 mh.commit_msg()
 assert_eq(vim.fn.getreg('"'), "feat: x", ":MHCommitMsg yanks unnamed register")
 assert_eq(shown_title, "Master Hand Commit Message", ":MHCommitMsg show_text title")
@@ -762,12 +916,17 @@ assert(not explain_called, ":MHExplain no diagnostics skips provider")
 assert(notifications[#notifications].msg:match("no diagnostics"), ":MHExplain no diagnostics notifies")
 
 local pick_select = vim.ui.select
-state.data.last_context = { root = vim.fn.getcwd(), branch = "test", open_buffers = {}, changed_files = {}, diagnostics = { errors = 0, warnings = 0 } }
+state.data.last_context =
+  { root = vim.fn.getcwd(), branch = "test", open_buffers = {}, changed_files = {}, diagnostics = { errors = 0, warnings = 0 } }
 state.set_suggestions({ schema.suggestion({ id = "pick-one", title = "Pick me", confidence = 0.7 }) })
 local select_step = 0
 vim.ui.select = function(items, _, cb)
   select_step = select_step + 1
-  if select_step == 1 then cb(items[1]) else cb("dismiss") end
+  if select_step == 1 then
+    cb(items[1])
+  else
+    cb("dismiss")
+  end
 end
 mh.pick()
 assert_eq(#state.data.suggestions, 0, ":MHPick dismiss removes suggestion")
@@ -776,7 +935,8 @@ local pick_empty_ok, pick_empty_err = pcall(mh.pick)
 assert(pick_empty_ok, ":MHPick no suggestions does not throw: " .. tostring(pick_empty_err))
 vim.ui.select = pick_select
 
-local yank_suggestion = schema.suggestion({ title = "Yank this prompt", reason = "copy it", files = { "lua/master-hand/init.lua" }, next_action = "test" })
+local yank_suggestion =
+  schema.suggestion({ title = "Yank this prompt", reason = "copy it", files = { "lua/master-hand/init.lua" }, next_action = "test" })
 state.set_suggestions({ yank_suggestion })
 local yank_prompt = agent.prompt(yank_suggestion)
 assert(yank_prompt ~= "" and yank_prompt:match("Yank this prompt"), "agent prompt helper builds yankable prompt")
@@ -795,7 +955,9 @@ local original_intro_notify = vim.notify
 local intro_dir = vim.fn.tempname()
 vim.fn.mkdir(intro_dir, "p")
 storage.state_file = function(root)
-  if root == nil or root == "" then return intro_dir .. "/state.json" end
+  if root == nil or root == "" then
+    return intro_dir .. "/state.json"
+  end
   return intro_dir .. "/project.json"
 end
 vim.notify = function() end
@@ -820,18 +982,26 @@ state.data.pending_actions = {}
 local diff_mod = require("master-hand.diff")
 local original_apply = diff_mod.apply
 local pending = actions.create({ type = "proposed_edit", title = "Broken diff", root = vim.fn.getcwd(), diff = "bad" })
-diff_mod.apply = function() return false, "stale patch" end
+diff_mod.apply = function()
+  return false, "stale patch"
+end
 mh.approve(pending.id)
 assert(actions.get(pending.id), "failed apply keeps action pending")
-diff_mod.apply = function() return true end
+diff_mod.apply = function()
+  return true
+end
 mh.approve(pending.id)
 assert_eq(actions.get(pending.id), nil, "successful apply approves action")
 diff_mod.apply = original_apply
 state.data.pending_actions = {}
 
-providers.complete = function() error("sync model should not run during :MH open") end
+providers.complete = function()
+  error("sync model should not run during :MH open")
+end
 local async_calls = {}
-providers.complete_async = function(messages, _, cb) table.insert(async_calls, { messages = messages, cb = cb }) end
+providers.complete_async = function(messages, _, cb)
+  table.insert(async_calls, { messages = messages, cb = cb })
+end
 state.set_suggestions({})
 require("master-hand").setup({ proactivity = "passive", storage = { enabled = false }, model = { provider = "auto" } })
 -- Typing-triggered suggest path must never block: any handle:wait() during the
@@ -839,19 +1009,40 @@ require("master-hand").setup({ proactivity = "passive", storage = { enabled = fa
 local waitfree_system = vim.system
 vim.system = function(...)
   local handle = waitfree_system(...)
-  return setmetatable({}, { __index = function(_, key)
-    if key == "wait" then error("blocking :wait() reached the async suggest path") end
-    local value = handle[key]
-    if type(value) == "function" then return function(_, ...) return value(handle, ...) end end
-    return value
-  end })
+  return setmetatable({}, {
+    __index = function(_, key)
+      if key == "wait" then
+        error("blocking :wait() reached the async suggest path")
+      end
+      local value = handle[key]
+      if type(value) == "function" then
+        return function(_, ...)
+          return value(handle, ...)
+        end
+      end
+      return value
+    end,
+  })
 end
 require("master-hand").open()
 assert(state.data.loading, ":MH shows loading state while model runs")
-assert(vim.wait(2000, function() return #state.data.suggestions > 0 end), ":MH shows local suggestions from async quick snapshot while model runs")
-assert(vim.wait(10000, function() return #async_calls == 1 end), ":MH scans project then starts one combined model call")
+assert(
+  vim.wait(2000, function()
+    return #state.data.suggestions > 0
+  end),
+  ":MH shows local suggestions from async quick snapshot while model runs"
+)
+assert(
+  vim.wait(10000, function()
+    return #async_calls == 1
+  end),
+  ":MH scans project then starts one combined model call"
+)
 assert(async_calls[1].messages[1].content:match("Do two things in one reply"), ":MH combined call covers goal inference and suggestions")
-assert(state.data.last_context.repo_index and state.data.last_context.repo_index.files_seen > 0, ":MH async path scans project before the model call")
+assert(
+  state.data.last_context.repo_index and state.data.last_context.repo_index.files_seen > 0,
+  ":MH async path scans project before the model call"
+)
 async_calls[1].cb('{"long_term_goal":"Async long goal","short_term_goal":"Async short goal","confidence":0.9,"suggestions":[]}')
 assert(#async_calls == 1, "goal and suggestions share a single model call")
 assert(not state.data.loading, "loading stops after async model finishes")
@@ -860,10 +1051,14 @@ vim.system = waitfree_system
 require("master-hand").close()
 
 require("master-hand.suggestions").clear_reply_cache()
-providers.complete = function() return nil, "boom" end
+providers.complete = function()
+  return nil, "boom"
+end
 require("master-hand").setup({ proactivity = "passive", storage = { enabled = false }, model = { provider = "auto" } })
 require("master-hand.suggestions").generate()
-for _, sug in ipairs(state.data.suggestions) do assert(sug.id ~= "provider-error", "auto provider failures stay hidden") end
+for _, sug in ipairs(state.data.suggestions) do
+  assert(sug.id ~= "provider-error", "auto provider failures stay hidden")
+end
 
 require("master-hand.suggestions").clear_reply_cache()
 providers.complete = function(messages)
@@ -889,8 +1084,21 @@ require("master-hand").set_next("")
 assert_eq(state.data.short_term_goal_source, "inferred", ":MHNext without args resets short-term inference")
 
 state.data.root = vim.fn.getcwd()
-state.data.last_context = { root = vim.fn.getcwd(), branch = "test", open_buffers = {}, changed_files = { "lua/master-hand/init.lua" }, diagnostics = { errors = 0, warnings = 0 } }
-state.set_suggestions({ schema.suggestion({ title = "Wire approved suggestions to agent", reason = "approval should leave Neovim", files = { "lua/master-hand/init.lua" }, next_action = "send to coding agent" }) })
+state.data.last_context = {
+  root = vim.fn.getcwd(),
+  branch = "test",
+  open_buffers = {},
+  changed_files = { "lua/master-hand/init.lua" },
+  diagnostics = { errors = 0, warnings = 0 },
+}
+state.set_suggestions({
+  schema.suggestion({
+    title = "Wire approved suggestions to agent",
+    reason = "approval should leave Neovim",
+    files = { "lua/master-hand/init.lua" },
+    next_action = "send to coding agent",
+  }),
+})
 local prompt = agent.prompt(state.data.suggestions[1])
 assert(prompt:match("Wire approved suggestions to agent"), "agent prompt includes suggestion title")
 assert(prompt:match("lua/master%-hand/init%.lua"), "agent prompt includes files")
@@ -900,17 +1108,32 @@ local captured = nil
 original_system = vim.system
 vim.system = function(argv_arg, opts_arg, cb_arg)
   captured = { argv = argv_arg, opts = opts_arg }
-  if cb_arg then cb_arg({ code = 0, signal = 0, stdout = "", stderr = "" }) end
-  return { pid = 123, wait = function() return { code = 0, signal = 0, stdout = vim.fn.getcwd() .. "\n", stderr = "" } end }
+  if cb_arg then
+    cb_arg({ code = 0, signal = 0, stdout = "", stderr = "" })
+  end
+  return {
+    pid = 123,
+    wait = function()
+      return { code = 0, signal = 0, stdout = vim.fn.getcwd() .. "\n", stderr = "" }
+    end,
+  }
 end
-require("master-hand").setup({ proactivity = "passive", storage = { enabled = false }, agent = { enabled = true, command = { "fake-agent", "--task", "{prompt}" }, auto_checktime = false } })
+require("master-hand").setup({
+  proactivity = "passive",
+  storage = { enabled = false },
+  agent = { enabled = true, command = { "fake-agent", "--task", "{prompt}" }, auto_checktime = false },
+})
 require("master-hand").approve_suggestion(1)
 assert(captured and captured.argv[1] == "fake-agent", "approved suggestion dispatches configured agent command")
 assert(captured.argv[3]:match("Wire approved suggestions to agent"), "agent receives approved suggestion prompt")
 assert_eq(state.data.feedback[state.data.suggestions[1].id], "accepted", "agent handoff records accepted feedback")
 vim.system = original_system
 
-require("master-hand").setup({ proactivity = "passive", storage = { enabled = false }, agent = { enabled = true, adapter = "terminal", executable = "definitely-missing-master-hand-exe-xyz", auto_checktime = false } })
+require("master-hand").setup({
+  proactivity = "passive",
+  storage = { enabled = false },
+  agent = { enabled = true, adapter = "terminal", executable = "definitely-missing-master-hand-exe-xyz", auto_checktime = false },
+})
 local sent, send_err = agent.dispatch(schema.suggestion({ title = "Missing terminal agent" }))
 assert(not sent and send_err:match("agent executable not found"), "missing terminal agent returns clean error")
 
@@ -922,12 +1145,23 @@ assert(vim.tbl_contains(first_arg, "show") and vim.tbl_contains(first_arg, "fixe
 assert(vim.tbl_contains(first_arg, "provider="), "first arg offers key= stubs")
 assert_eq(completion.model_complete("selection=a", ":MHModel selection=a", 20), { "selection=auto" }, "selection= value completion")
 local provider_vals = completion.model_complete("provider=o", ":MHModel provider=o", 19)
-assert(vim.tbl_contains(provider_vals, "provider=ollama") and vim.tbl_contains(provider_vals, "provider=openai"), "provider= completes provider values")
-assert_eq(completion.model_complete("cloud_policy=b", ":MHModel cloud_policy=b", 23), { "cloud_policy=best" }, "cloud_policy= value completion")
+assert(
+  vim.tbl_contains(provider_vals, "provider=ollama") and vim.tbl_contains(provider_vals, "provider=openai"),
+  "provider= completes provider values"
+)
+assert_eq(
+  completion.model_complete("cloud_policy=b", ":MHModel cloud_policy=b", 23),
+  { "cloud_policy=best" },
+  "cloud_policy= value completion"
+)
 assert_eq(completion.model_complete("endpoint=x", ":MHModel endpoint=x", 19), {}, "non-enumerated key= has no value completion")
 completion.set_ollama_cache({ "qwen3-coder:latest", "llama3:latest" })
 assert_eq(completion.model_complete("qw", ":MHModel ollama qw", 19), { "qwen3-coder:latest" }, "ollama second arg uses injected cache")
-assert_eq(completion.model_complete("qw", ":MHModel fixed ollama qw", 25), { "qwen3-coder:latest" }, "fixed recurses into ollama model completion")
+assert_eq(
+  completion.model_complete("qw", ":MHModel fixed ollama qw", 25),
+  { "qwen3-coder:latest" },
+  "fixed recurses into ollama model completion"
+)
 -- API provider second arg completes from the live-fetched model cache.
 local orig_list_models_fn = providers.list_models
 local list_probe_calls = {}
@@ -939,8 +1173,16 @@ assert_eq(completion.model_complete("", ":MHModel openai ", 16), {}, "cold model
 assert_eq(list_probe_calls[1], "openai_compatible", "cold cache refresh probes the provider model list")
 providers.list_models = orig_list_models_fn
 completion.set_models_cache("anthropic", { "claude-sonnet-4-5", "claude-opus-4-6" })
-assert_eq(completion.model_complete("claude-s", ":MHModel anthropic claude-s", 27), { "claude-sonnet-4-5" }, "anthropic second arg completes cached model ids")
-assert_eq(completion.model_complete("model=claude-o", ":MHModel provider=anthropic model=claude-o", 43), { "model=claude-opus-4-6" }, "model= completes model ids using provider= from cmdline")
+assert_eq(
+  completion.model_complete("claude-s", ":MHModel anthropic claude-s", 27),
+  { "claude-sonnet-4-5" },
+  "anthropic second arg completes cached model ids"
+)
+assert_eq(
+  completion.model_complete("model=claude-o", ":MHModel provider=anthropic model=claude-o", 43),
+  { "model=claude-opus-4-6" },
+  "model= completes model ids using provider= from cmdline"
+)
 
 -- parse_ollama_names ranks coder/code/qwen first and drops the header row.
 local ollama_names = providers.parse_ollama_names(table.concat({
@@ -951,26 +1193,42 @@ local ollama_names = providers.parse_ollama_names(table.concat({
 }, "\n"))
 assert_eq(ollama_names[1], "qwen3-coder:latest", "parse_ollama_names prefers coder/qwen model first")
 assert_eq(#ollama_names, 3, "parse_ollama_names excludes header row")
-assert(vim.tbl_contains(ollama_names, "llama3:latest") and vim.tbl_contains(ollama_names, "mistral:latest"), "parse_ollama_names lists all installed models")
+assert(
+  vim.tbl_contains(ollama_names, "llama3:latest") and vim.tbl_contains(ollama_names, "mistral:latest"),
+  "parse_ollama_names lists all installed models"
+)
 
 -- :MHModel show prints summary without opening the interactive picker.
 local orig_select, orig_input = vim.ui.select, vim.ui.input
-vim.ui.select = function() error(":MHModel show must not open the picker") end
-vim.ui.input = function() error(":MHModel show must not prompt for input") end
+vim.ui.select = function()
+  error(":MHModel show must not open the picker")
+end
+vim.ui.input = function()
+  error(":MHModel show must not prompt for input")
+end
 mh.model({ "show" })
 vim.ui.select, vim.ui.input = orig_select, orig_input
 
 -- Interactive picker apply path: choose ollama then a specific installed model.
 local orig_list = providers.list_ollama_models
-providers.list_ollama_models = function(cb) cb({ "qwen3-coder:latest", "llama3:latest" }) end
+providers.list_ollama_models = function(cb)
+  cb({ "qwen3-coder:latest", "llama3:latest" })
+end
 vim.ui.select = function(items, _, on_choice)
   if type(items[1]) == "table" then
-    for _, item in ipairs(items) do if item.value == "ollama" then on_choice(item); return end end
+    for _, item in ipairs(items) do
+      if item.value == "ollama" then
+        on_choice(item)
+        return
+      end
+    end
   else
     on_choice("qwen3-coder:latest")
   end
 end
-vim.ui.input = function() error("picker must not prompt for input when a model is selected") end
+vim.ui.input = function()
+  error("picker must not prompt for input when a model is selected")
+end
 mh.model({})
 assert_eq(config.get().model.provider, "ollama", "interactive picker sets chosen provider")
 assert_eq(config.get().model.name, "qwen3-coder:latest", "interactive picker sets chosen model name")
@@ -983,18 +1241,32 @@ config.setup({ storage = { enabled = false } })
 state.data.root = vim.fn.getcwd()
 local sync_snap = context_mod.snapshot({ quick = false })
 local async_snap, async_snap2
-context_mod.snapshot_async({ quick = false }, function(snap) async_snap = snap end)
-context_mod.snapshot_async({ quick = false }, function(snap) async_snap2 = snap end)
+context_mod.snapshot_async({ quick = false }, function(snap)
+  async_snap = snap
+end)
+context_mod.snapshot_async({ quick = false }, function(snap)
+  async_snap2 = snap
+end)
 assert(async_snap == nil and async_snap2 == nil, "snapshot_async never completes synchronously")
-assert(vim.wait(15000, function() return async_snap ~= nil and async_snap2 ~= nil end), "snapshot_async eventually calls every queued callback")
+assert(
+  vim.wait(15000, function()
+    return async_snap ~= nil and async_snap2 ~= nil
+  end),
+  "snapshot_async eventually calls every queued callback"
+)
 assert(async_snap == async_snap2, "back-to-back snapshot_async requests coalesce onto one in-flight run")
 local function key_set(t)
   local keys = {}
-  for key in pairs(t) do keys[key] = true end
+  for key in pairs(t) do
+    keys[key] = true
+  end
   return keys
 end
 assert_eq(key_set(async_snap), key_set(sync_snap), "async snapshot has the same top-level keys as sync snapshot")
-assert(async_snap.repo_index.files_seen and async_snap.repo_index.files_seen > 0, "async snapshot builds the repo index without blocking git calls")
+assert(
+  async_snap.repo_index.files_seen and async_snap.repo_index.files_seen > 0,
+  "async snapshot builds the repo index without blocking git calls"
+)
 assert_eq(state.data.last_context, async_snap, "async snapshot caches last_context for UI consumers")
 
 -- Feature batch 3: local utility commands and sidebar history.
@@ -1011,14 +1283,18 @@ assert(repo_test_argv and repo_test_argv[1], "testcmd detects repo test command:
 
 state.data.pending_actions = {}
 local original_infer = testcmd.infer
-testcmd.infer = function() return { "git", "status" } end
+testcmd.infer = function()
+  return { "git", "status" }
+end
 config.setup({ storage = { enabled = false }, commands = { allowlist = { "git" } } })
 mh.test()
 local pending_tests = actions.list()
 assert_eq(#pending_tests, 1, ":MHTest queues inferred command")
 assert_eq(pending_tests[1].argv, { "git", "status" }, ":MHTest keeps argv command")
 actions.reject(pending_tests[1].id)
-testcmd.infer = function() return nil, "no test setup detected" end
+testcmd.infer = function()
+  return nil, "no test setup detected"
+end
 local notify_count = 0
 original_notify = vim.notify
 vim.notify = function(msg, level)
@@ -1031,6 +1307,11 @@ assert_eq(#actions.list(), 0, ":MHTest nil path does not queue action")
 vim.notify = original_notify
 testcmd.infer = original_infer
 config.setup({ storage = { enabled = false } })
+state.data.pending_actions = {}
+mh.run_command({ "python", "-c", "print(1)" })
+local risky = actions.list()[1]
+assert(risky and risky.risk == "interpreter", ":MHRun marks interpreter commands as higher risk")
+actions.reject(risky.id)
 
 local original_changed_files_async = git.changed_files_async
 git.changed_files_async = function(_, cb)
@@ -1056,7 +1337,11 @@ state.set_suggestions({
 local select_step = 0
 vim.ui.select = function(items, _, cb)
   select_step = select_step + 1
-  if select_step == 1 then cb(items[1]) else cb("dismiss") end
+  if select_step == 1 then
+    cb(items[1])
+  else
+    cb("dismiss")
+  end
 end
 mh.pick()
 assert_eq(#state.data.suggestions, 1, "dismiss removes suggestion")
@@ -1066,7 +1351,11 @@ assert_eq(#state.data.suggestions, 2, "undo restores dismissed suggestion")
 assert_eq(state.data.suggestions[1].id, "undo-one", "undo restores at original index")
 assert_eq(state.data.feedback["undo-one"], nil, "undo clears feedback entry")
 local nothing_restore = false
-vim.notify = function(msg) if msg:match("nothing to restore") then nothing_restore = true end end
+vim.notify = function(msg)
+  if msg:match("nothing to restore") then
+    nothing_restore = true
+  end
+end
 mh.undo_dismiss()
 assert(nothing_restore, "second undo reports nothing to restore")
 assert_eq(#state.data.suggestions, 2, "second undo leaves suggestions unchanged")
@@ -1086,7 +1375,11 @@ assert(history_text:match("accepted=1") and history_text:match("dismissed=1"), "
 state.data.feedback = {}
 state.data.recent_edits = {}
 local empty_history = false
-vim.notify = function(msg) if msg:match("no history yet") then empty_history = true end end
+vim.notify = function(msg)
+  if msg:match("no history yet") then
+    empty_history = true
+  end
+end
 mh.history()
 assert(empty_history, ":MHHistory empty state notifies")
 vim.ui.select = original_select
@@ -1101,11 +1394,19 @@ vim.system = function(_, opts_arg, cb_arg)
   exit_cb = cb_arg
   return {
     pid = 4242,
-    kill = function(_, sig) table.insert(killed, sig) end,
-    wait = function() return { code = 0, signal = 0, stdout = vim.fn.getcwd() .. "\n", stderr = "" } end,
+    kill = function(_, sig)
+      table.insert(killed, sig)
+    end,
+    wait = function()
+      return { code = 0, signal = 0, stdout = vim.fn.getcwd() .. "\n", stderr = "" }
+    end,
   }
 end
-require("master-hand").setup({ proactivity = "passive", storage = { enabled = false }, agent = { enabled = true, command = { "fake-agent", "{prompt}" }, auto_checktime = false } })
+require("master-hand").setup({
+  proactivity = "passive",
+  storage = { enabled = false },
+  agent = { enabled = true, command = { "fake-agent", "{prompt}" }, auto_checktime = false },
+})
 local handoff = agent.dispatch(schema.suggestion({ title = "Long-running handoff" }))
 assert(handoff and handoff.handle, "dispatch returns the live agent handle")
 assert_eq(dispatch_opts.timeout, nil, "agent handoff has no kill timeout by default")
@@ -1115,25 +1416,45 @@ agent.stop_all()
 assert_eq(killed, { 15 }, "stop_all clears tracked handles after killing")
 
 killed = {}
-require("master-hand").setup({ proactivity = "passive", storage = { enabled = false }, agent = { enabled = true, command = { "fake-agent", "{prompt}" }, timeout_ms = 1234, auto_checktime = false } })
+require("master-hand").setup({
+  proactivity = "passive",
+  storage = { enabled = false },
+  agent = { enabled = true, command = { "fake-agent", "{prompt}" }, timeout_ms = 1234, auto_checktime = false },
+})
 local exited = false
-handoff = agent.dispatch(schema.suggestion({ title = "Bounded handoff" }), function() exited = true end)
+handoff = agent.dispatch(schema.suggestion({ title = "Bounded handoff" }), function()
+  exited = true
+end)
 assert(handoff and handoff.handle, "bounded dispatch returns the live agent handle")
 assert_eq(dispatch_opts.timeout, 1234, "agent.timeout_ms bounds the spawned agent process")
 exit_cb({ code = 0, signal = 0, stdout = "", stderr = "" })
-assert(vim.wait(1000, function() return exited end), "agent exit callback runs on the main loop")
+assert(
+  vim.wait(1000, function()
+    return exited
+  end),
+  "agent exit callback runs on the main loop"
+)
 agent.stop_all()
 assert_eq(killed, {}, "processes that exit on their own leave the tracking table")
 vim.system = original_system
 
 -- rg is optional: a failing/missing rg spawn degrades to no hits, never throws.
 original_system = vim.system
-vim.system = function() error("ENOENT: no such file or directory (cmd): 'rg'") end
+vim.system = function()
+  error("ENOENT: no such file or directory (cmd): 'rg'")
+end
 assert_eq(search.rg(vim.fn.getcwd(), "someterm"), {}, "search.rg degrades to empty when rg spawn fails")
 assert_eq(search.related_to_goal(vim.fn.getcwd(), "add configurable keybindings"), {}, "related_to_goal degrades when rg spawn fails")
 local rg_async_hits
-search.rg_async(vim.fn.getcwd(), "someterm", 5, function(hits) rg_async_hits = hits end)
-assert(vim.wait(1000, function() return rg_async_hits ~= nil end), "rg_async callback still runs on spawn failure")
+search.rg_async(vim.fn.getcwd(), "someterm", 5, function(hits)
+  rg_async_hits = hits
+end)
+assert(
+  vim.wait(1000, function()
+    return rg_async_hits ~= nil
+  end),
+  "rg_async callback still runs on spawn failure"
+)
 assert_eq(rg_async_hits, {}, "rg_async degrades to empty when rg spawn fails")
 vim.system = original_system
 
@@ -1164,7 +1485,10 @@ state.data.long_term_goal_source, state.data.short_term_goal_source = "inferred"
 local current_snap = require("master-hand.context").snapshot({ quick = true })
 assert_eq(current_snap.current_buffer.file, "mh-current-test.lua", ":MH snapshot captures current buffer file")
 assert(current_snap.current_buffer.text:match("line two"), ":MH snapshot carries current buffer contents")
-assert(current_snap.short_term_goal:match("Check current code in mh%-current%-test%.lua"), ":MH infers current-code focus when no other evidence")
+assert(
+  current_snap.short_term_goal:match("Check current code in mh%-current%-test%.lua"),
+  ":MH infers current-code focus when no other evidence"
+)
 config.setup({ storage = { enabled = false } })
 
 local ask_msgs = prompts.ask({ root = "/repo" }, "what does this do?", { file = "a.lua", start_line = 2, end_line = 3, text = "2: x" })
@@ -1172,7 +1496,8 @@ local ask_payload = vim.json.decode(ask_msgs[2].content)
 assert_eq(ask_payload.selection.file, "a.lua", "ask prompt carries the selection")
 local ask_no_sel = vim.json.decode(prompts.ask({ root = "/repo" }, "q")[2].content)
 assert_eq(ask_no_sel.selection, nil, "ask prompt omits selection when absent")
-local ask_current = vim.json.decode(prompts.ask({ root = "/repo", current_buffer = { file = "a.lua", text = "local x = 1" } }, "q")[2].content)
+local ask_current =
+  vim.json.decode(prompts.ask({ root = "/repo", current_buffer = { file = "a.lua", text = "local x = 1" } }, "q")[2].content)
 assert_eq(ask_current.context.current_buffer.file, "a.lua", "ask prompt carries current buffer context")
 
 local explain_diag = prompts.explain({ message = "boom" }, "1: x", { file = "a.lua" })
@@ -1186,55 +1511,149 @@ local suggestions = require("master-hand.suggestions")
 config.setup({ storage = { enabled = false } })
 local function base_snap(over)
   local snap = {
-    short_term_goal = "", short_term_goal_source = "inferred", long_term_goal = "",
-    related = {}, open_buffers = {}, recent_edits = {},
+    short_term_goal = "",
+    short_term_goal_source = "inferred",
+    long_term_goal = "",
+    related = {},
+    open_buffers = {},
+    recent_edits = {},
     diagnostics = { errors = 0, warnings = 0, info = 0, hints = 0, files = {} },
-    changed_files = {}, changed = {}, diff = "", repo_files = {}, repo_index = {},
+    changed_files = {},
+    changed = {},
+    diff = "",
+    repo_files = {},
+    repo_index = {},
   }
-  for k, v in pairs(over or {}) do snap[k] = v end
+  for k, v in pairs(over or {}) do
+    snap[k] = v
+  end
   return snap
 end
 local function find_sug(list, id)
-  for _, s in ipairs(list) do if s.id == id then return s end end
+  for _, s in ipairs(list) do
+    if s.id == id then
+      return s
+    end
+  end
   return nil
 end
-local function has_sug(list, id) return find_sug(list, id) ~= nil end
+local function has_sug(list, id)
+  return find_sug(list, id) ~= nil
+end
 
 assert_eq(type(suggestions.local_suggestions), "function", "suggestions exposes local_suggestions entry point")
-local current_goal = suggestions.local_suggestions(base_snap({ short_term_goal = "Check current code in lua/current.lua", current_buffer = { file = "lua/current.lua" } }))
+local current_goal = suggestions.local_suggestions(
+  base_snap({ short_term_goal = "Check current code in lua/current.lua", current_buffer = { file = "lua/current.lua" } })
+)
 assert_eq(find_sug(current_goal, "goal-plan").files, { "lua/current.lua" }, "goal-plan points at current buffer when no changed files")
 
 -- merge-conflict: unmerged git status, or conflict markers in the diff.
-local conflict_status = suggestions.local_suggestions(base_snap({ changed = { { status = "UU", file = "a.lua" } }, changed_files = { "a.lua" } }))
+local conflict_status =
+  suggestions.local_suggestions(base_snap({ changed = { { status = "UU", file = "a.lua" } }, changed_files = { "a.lua" } }))
 assert(has_sug(conflict_status, "merge-conflict"), "merge-conflict fires on unmerged (UU) git status")
 assert_eq(find_sug(conflict_status, "merge-conflict").confidence, 0.9, "merge-conflict is high confidence")
-assert(has_sug(suggestions.local_suggestions(base_snap({ changed = { { status = "AA", file = "a.lua" } }, changed_files = { "a.lua" } })), "merge-conflict"), "merge-conflict fires on both-added (AA)")
-assert(has_sug(suggestions.local_suggestions(base_snap({ diff = "@@\n<<<<<<< HEAD\nx\n=======\ny\n>>>>>>> other\n", changed_files = { "a.lua" } })), "merge-conflict"), "merge-conflict fires on diff conflict markers")
-assert(not has_sug(suggestions.local_suggestions(base_snap({ changed = { { status = " M", file = "a.lua" } }, changed_files = { "a.lua" }, diff = "@@\n+clean line" })), "merge-conflict"), "merge-conflict does not fire on a clean modified file")
+assert(
+  has_sug(
+    suggestions.local_suggestions(base_snap({ changed = { { status = "AA", file = "a.lua" } }, changed_files = { "a.lua" } })),
+    "merge-conflict"
+  ),
+  "merge-conflict fires on both-added (AA)"
+)
+assert(
+  has_sug(
+    suggestions.local_suggestions(base_snap({ diff = "@@\n<<<<<<< HEAD\nx\n=======\ny\n>>>>>>> other\n", changed_files = { "a.lua" } })),
+    "merge-conflict"
+  ),
+  "merge-conflict fires on diff conflict markers"
+)
+assert(
+  not has_sug(
+    suggestions.local_suggestions(
+      base_snap({ changed = { { status = " M", file = "a.lua" } }, changed_files = { "a.lua" }, diff = "@@\n+clean line" })
+    ),
+    "merge-conflict"
+  ),
+  "merge-conflict does not fire on a clean modified file"
+)
 
 -- oversized-diff: near the max_diff_bytes bound, or many changed files.
 local big_diff = string.rep("+x\n", 8000) -- ~24000 bytes, over 90% of the 24000 default
-assert(has_sug(suggestions.local_suggestions(base_snap({ diff = big_diff, changed_files = { "a.lua" } })), "oversized-diff"), "oversized-diff fires on a large diff")
+assert(
+  has_sug(suggestions.local_suggestions(base_snap({ diff = big_diff, changed_files = { "a.lua" } })), "oversized-diff"),
+  "oversized-diff fires on a large diff"
+)
 local many_files = {}
-for i = 1, 12 do many_files[i] = "f" .. i .. ".lua" end
-assert(has_sug(suggestions.local_suggestions(base_snap({ changed_files = many_files })), "oversized-diff"), "oversized-diff fires on many changed files")
-assert(not has_sug(suggestions.local_suggestions(base_snap({ diff = "@@\n+small", changed_files = { "a.lua", "b.lua" } })), "oversized-diff"), "oversized-diff stays quiet on a small change")
+for i = 1, 12 do
+  many_files[i] = "f" .. i .. ".lua"
+end
+assert(
+  has_sug(suggestions.local_suggestions(base_snap({ changed_files = many_files })), "oversized-diff"),
+  "oversized-diff fires on many changed files"
+)
+assert(
+  not has_sug(suggestions.local_suggestions(base_snap({ diff = "@@\n+small", changed_files = { "a.lua", "b.lua" } })), "oversized-diff"),
+  "oversized-diff stays quiet on a small change"
+)
 
 -- tests-not-updated: source changed, no test touched, but repo has a test suite.
-local needs_tests = suggestions.local_suggestions(base_snap({ changed_files = { "lua/foo.lua" }, repo_index = { tests = { "tests/run.lua" } } }))
+local needs_tests =
+  suggestions.local_suggestions(base_snap({ changed_files = { "lua/foo.lua" }, repo_index = { tests = { "tests/run.lua" } } }))
 assert(has_sug(needs_tests, "tests-not-updated"), "tests-not-updated fires when source changes and repo has tests")
 assert_eq(find_sug(needs_tests, "tests-not-updated").files, { "lua/foo.lua" }, "tests-not-updated lists the changed source files")
-assert(not has_sug(suggestions.local_suggestions(base_snap({ changed_files = { "lua/foo.lua" }, repo_index = { tests = {} }, repo_files = { "lua/foo.lua", "README.md" } })), "tests-not-updated"), "tests-not-updated guarded off when repo has no tests")
-assert(not has_sug(suggestions.local_suggestions(base_snap({ changed_files = { "lua/foo.lua", "tests/foo_spec.lua" }, repo_index = { tests = { "tests/run.lua" } } })), "tests-not-updated"), "tests-not-updated does not fire when a test file is among the changes")
-assert(has_sug(suggestions.local_suggestions(base_snap({ changed_files = { "src/x.py" }, repo_files = { "tests/test_x.py" } })), "tests-not-updated"), "tests-not-updated detects repo tests from repo_files")
-assert(not has_sug(suggestions.local_suggestions(base_snap({ changed_files = { "README.md" }, repo_index = { tests = { "tests/run.lua" } } })), "tests-not-updated"), "tests-not-updated ignores non-code changes like docs")
+assert(
+  not has_sug(
+    suggestions.local_suggestions(
+      base_snap({ changed_files = { "lua/foo.lua" }, repo_index = { tests = {} }, repo_files = { "lua/foo.lua", "README.md" } })
+    ),
+    "tests-not-updated"
+  ),
+  "tests-not-updated guarded off when repo has no tests"
+)
+assert(
+  not has_sug(
+    suggestions.local_suggestions(
+      base_snap({ changed_files = { "lua/foo.lua", "tests/foo_spec.lua" }, repo_index = { tests = { "tests/run.lua" } } })
+    ),
+    "tests-not-updated"
+  ),
+  "tests-not-updated does not fire when a test file is among the changes"
+)
+assert(
+  has_sug(
+    suggestions.local_suggestions(base_snap({ changed_files = { "src/x.py" }, repo_files = { "tests/test_x.py" } })),
+    "tests-not-updated"
+  ),
+  "tests-not-updated detects repo tests from repo_files"
+)
+assert(
+  not has_sug(
+    suggestions.local_suggestions(base_snap({ changed_files = { "README.md" }, repo_index = { tests = { "tests/run.lua" } } })),
+    "tests-not-updated"
+  ),
+  "tests-not-updated ignores non-code changes like docs"
+)
 
 -- diagnostics-hotspot: warnings concentrated in a changed file.
-local hotspot = suggestions.local_suggestions(base_snap({ changed_files = { "a.lua" }, diagnostics = { errors = 0, warnings = 4, info = 0, hints = 0, files = { ["a.lua"] = { warnings = 4 } } } }))
+local hotspot = suggestions.local_suggestions(base_snap({
+  changed_files = { "a.lua" },
+  diagnostics = { errors = 0, warnings = 4, info = 0, hints = 0, files = { ["a.lua"] = { warnings = 4 } } },
+}))
 assert(has_sug(hotspot, "diagnostics-hotspot"), "diagnostics-hotspot fires on a changed file with many warnings")
 assert_eq(find_sug(hotspot, "diagnostics-hotspot").files, { "a.lua" }, "diagnostics-hotspot points at the noisy file")
-assert(not has_sug(suggestions.local_suggestions(base_snap({ changed_files = { "a.lua" }, diagnostics = { errors = 0, warnings = 2, info = 0, hints = 0, files = { ["a.lua"] = { warnings = 2 } } } })), "diagnostics-hotspot"), "diagnostics-hotspot stays quiet below the warning threshold")
-assert(not has_sug(suggestions.local_suggestions(base_snap({ changed_files = { "a.lua" }, diagnostics = { errors = 0, warnings = 5, info = 0, hints = 0, files = { ["b.lua"] = { warnings = 5 } } } })), "diagnostics-hotspot"), "diagnostics-hotspot ignores warnings in unchanged files")
+assert(not has_sug(
+  suggestions.local_suggestions(base_snap({
+    changed_files = { "a.lua" },
+    diagnostics = { errors = 0, warnings = 2, info = 0, hints = 0, files = { ["a.lua"] = { warnings = 2 } } },
+  })),
+  "diagnostics-hotspot"
+), "diagnostics-hotspot stays quiet below the warning threshold")
+assert(not has_sug(
+  suggestions.local_suggestions(base_snap({
+    changed_files = { "a.lua" },
+    diagnostics = { errors = 0, warnings = 5, info = 0, hints = 0, files = { ["b.lua"] = { warnings = 5 } } },
+  })),
+  "diagnostics-hotspot"
+), "diagnostics-hotspot ignores warnings in unchanged files")
 
 -- Combined model call: one round-trip serves goal + suggestions, cached by context.
 config.setup({ storage = { enabled = false }, model = { provider = "openai_compatible", endpoint = "http://example.invalid", name = "x" } })
@@ -1253,11 +1672,14 @@ providers.complete = function(messages)
     assert_eq(payload.context.current_buffer.text, nil, "combined prompt keeps current buffer text in code excerpts only")
     assert_eq(payload.context.current_buffer.cursor, nil, "combined prompt does not capture cursor position")
     for _, code in ipairs(payload.context.code or {}) do
-      if code.file == "mh-current-test.lua" and code.source == "buffer" and code.text:match("line two") then saw_current_code = true end
+      if code.file == "mh-current-test.lua" and code.source == "buffer" and code.text:match("line two") then
+        saw_current_code = true
+      end
     end
   end
   model_calls = model_calls + 1
-  return '{"long_term_goal":"ship v1","short_term_goal":"add cache tests","confidence":0.9,"suggestions":[{"title":"Model idea","reason":"from model","files":[],"confidence":0.7,"next_action":"do it","action_type":"advice"}]}', nil
+  return '{"long_term_goal":"ship v1","short_term_goal":"add cache tests","confidence":0.9,"suggestions":[{"title":"Model idea","reason":"from model","files":[],"confidence":0.7,"next_action":"do it","action_type":"advice"}]}',
+    nil
 end
 local combined_out = suggestions.generate({ mode = "suggest" })
 assert_eq(model_calls, 1, "combined generate makes exactly one model call")
@@ -1266,7 +1688,9 @@ assert_eq(state.data.long_term_goal, "ship v1", "combined reply updates long-ter
 assert_eq(state.data.short_term_goal, "add cache tests", "combined reply updates short-term goal")
 local has_model_item = false
 for _, s in ipairs(combined_out) do
-  if s.title == "Model idea" then has_model_item = true end
+  if s.title == "Model idea" then
+    has_model_item = true
+  end
 end
 assert(has_model_item, "combined reply suggestions merged into output")
 suggestions.generate({ mode = "suggest" })
@@ -1279,5 +1703,10 @@ suggestions.generate({ mode = "plan" })
 assert_eq(model_calls, 3, "clearing the cache forces a fresh model call")
 providers.complete = orig_complete
 config.setup({ storage = { enabled = false } })
+
+require("tests.test_security").run()
+require("tests.test_docs").run(assert_eq)
+require("tests.test_perf").run()
+require("tests.test_async").run()
 
 print("master-hand tests ok")

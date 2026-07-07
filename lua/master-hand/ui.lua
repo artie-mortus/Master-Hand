@@ -3,8 +3,20 @@ local state = require("master-hand.state")
 local config = require("master-hand.config")
 local context = require("master-hand.context")
 local actions = require("master-hand.actions")
+local auth = require("master-hand.auth")
 
-local M = { win = nil, buf = nil, augroup = nil, ns = vim.api.nvim_create_namespace("master-hand-sidebar"), ns_sel = vim.api.nvim_create_namespace("master-hand-selected"), show_help = false, preview_win = nil, preview_buf = nil, preview_group = nil, suggestion_ranges = {} }
+local M = {
+  win = nil,
+  buf = nil,
+  augroup = nil,
+  ns = vim.api.nvim_create_namespace("master-hand-sidebar"),
+  ns_sel = vim.api.nvim_create_namespace("master-hand-selected"),
+  show_help = false,
+  preview_win = nil,
+  preview_buf = nil,
+  preview_group = nil,
+  suggestion_ranges = {},
+}
 
 local default_highlights = {
   MasterHandTitle = { link = "Title" },
@@ -29,13 +41,17 @@ local function setup_highlights()
   local custom = ((config.get().ui or {}).highlights or {})
   local names = vim.tbl_keys(default_highlights)
   for name in pairs(custom) do
-    if vim.startswith(name, "MasterHand") then table.insert(names, name) end
+    if vim.startswith(name, "MasterHand") then
+      table.insert(names, name)
+    end
   end
   for _, name in ipairs(names) do
     local user_spec = custom[name]
     if user_spec ~= false then
       local spec = vim.deepcopy(user_spec ~= nil and user_spec or default_highlights[name] or {})
-      if user_spec == nil then spec.default = true end
+      if user_spec == nil then
+        spec.default = true
+      end
       pcall(vim.api.nvim_set_hl, 0, name, spec)
     end
   end
@@ -121,6 +137,10 @@ local function lines()
   end
   local model = config.get().model or {}
   table.insert(out, "model: " .. (model.provider or "?") .. (model.name and model.name ~= "" and (" / " .. model.name) or ""))
+  table.insert(out, "model status: " .. auth.status(model))
+  if state.data.last_model_error then
+    table.insert(out, "model last error: " .. one_line(state.data.last_model_error))
+  end
   if state.data.loading then
     local frames = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" }
     table.insert(out, "")
@@ -128,8 +148,18 @@ local function lines()
   end
   table.insert(out, "")
   table.insert(out, "Steering")
-  table.insert(out, "  next: " .. (state.data.short_term_goal or state.data.goal or "none") .. " (" .. (state.data.short_term_goal_source or state.data.goal_source or "inferred") .. ")")
-  table.insert(out, "  direction: " .. (state.data.long_term_goal or "none") .. " (" .. (state.data.long_term_goal_source or "inferred") .. ")")
+  table.insert(
+    out,
+    "  next: "
+      .. (state.data.short_term_goal or state.data.goal or "none")
+      .. " ("
+      .. (state.data.short_term_goal_source or state.data.goal_source or "inferred")
+      .. ")"
+  )
+  table.insert(
+    out,
+    "  direction: " .. (state.data.long_term_goal or "none") .. " (" .. (state.data.long_term_goal_source or "inferred") .. ")"
+  )
   table.insert(out, "")
   table.insert(out, "Suggestions")
   table.insert(out, "")
@@ -139,8 +169,12 @@ local function lines()
     table.insert(out, string.format("%d. %s", i, one_line(s.title)))
     table.insert(out, "   " .. one_line(s.reason))
     table.insert(out, string.format("   confidence: %.2f | action: %s", s.confidence or 0, one_line(s.action_type)))
-    if s.requires_approval then table.insert(out, "   approval required") end
-    if #s.files > 0 then table.insert(out, "   files: " .. one_line(table.concat(s.files, ", "))) end
+    if s.requires_approval then
+      table.insert(out, "   approval required")
+    end
+    if #s.files > 0 then
+      table.insert(out, "   files: " .. one_line(table.concat(s.files, ", ")))
+    end
     table.insert(out, "   next: " .. one_line(s.next_action))
     table.insert(out, "")
     table.insert(ranges, { index = i, id = s.id, first = first, last = #out })
@@ -149,7 +183,8 @@ local function lines()
   if #pending > 0 then
     table.insert(out, "Pending approvals")
     for _, a in ipairs(pending) do
-      table.insert(out, string.format("- %s [%s] %s", a.id, a.status, one_line(a.title or a.type)))
+      local risk = a.risk and (" risk=" .. one_line(a.risk)) or ""
+      table.insert(out, string.format("- %s [%s] %s%s", a.id, a.status, one_line(a.title or a.type), risk))
     end
     table.insert(out, "")
   end
@@ -191,25 +226,35 @@ end
 
 local function suggestion_exists(id)
   for _, s in ipairs(state.data.suggestions or {}) do
-    if s.id == id then return true end
+    if s.id == id then
+      return true
+    end
   end
   return false
 end
 
 local function range_at(line)
   for _, r in ipairs(M.suggestion_ranges or {}) do
-    if line >= r.first and line <= r.last then return r end
+    if line >= r.first and line <= r.last then
+      return r
+    end
   end
 end
 
 -- Highlight the whole block of the suggestion under the sidebar cursor so the
 -- target of a/d/p/<CR> is visible even when the sidebar is not focused.
 function M.update_selection()
-  if not M.buf or not vim.api.nvim_buf_is_valid(M.buf) then return end
+  if not M.buf or not vim.api.nvim_buf_is_valid(M.buf) then
+    return
+  end
   vim.api.nvim_buf_clear_namespace(M.buf, M.ns_sel, 0, -1)
-  if not M.is_open() or vim.api.nvim_win_get_buf(M.win) ~= M.buf then return end
+  if not M.is_open() or vim.api.nvim_win_get_buf(M.win) ~= M.buf then
+    return
+  end
   local r = range_at(vim.api.nvim_win_get_cursor(M.win)[1])
-  if not r then return end
+  if not r then
+    return
+  end
   -- r.last is the blank separator line; leave it unhighlighted.
   for lnum = r.first - 1, r.last - 2 do
     pcall(vim.api.nvim_buf_set_extmark, M.buf, M.ns_sel, lnum, 0, { line_hl_group = "MasterHandSelected" })
@@ -249,20 +294,28 @@ function M.sidebar_width()
 end
 
 function M.apply_width()
-  if not M.is_open() then return end
+  if not M.is_open() then
+    return
+  end
   vim.wo[M.win].winfixwidth = true
   local width = M.sidebar_width()
   M.applied_width = width
-  if vim.api.nvim_win_get_width(M.win) ~= width then pcall(vim.api.nvim_win_set_width, M.win, width) end
+  if vim.api.nvim_win_get_width(M.win) ~= width then
+    pcall(vim.api.nvim_win_set_width, M.win, width)
+  end
 end
 
 local function ensure_resize_autocmd()
-  if M.augroup then return end
+  if M.augroup then
+    return
+  end
   M.augroup = vim.api.nvim_create_augroup("MasterHandSidebar", { clear = true })
   vim.api.nvim_create_autocmd("VimResized", {
     group = M.augroup,
     callback = function()
-      if M.is_open() then vim.schedule(M.apply_width) end
+      if M.is_open() then
+        vim.schedule(M.apply_width)
+      end
     end,
   })
   vim.api.nvim_create_autocmd("WinResized", {
@@ -277,11 +330,15 @@ end
 -- WinResized events are batched, so compare against the width we last set
 -- instead of using a flag around nvim_win_set_width.
 function M.note_resized(windows)
-  if not M.is_open() then return end
+  if not M.is_open() then
+    return
+  end
   for _, id in ipairs(windows) do
     if id == M.win then
       local width = vim.api.nvim_win_get_width(M.win)
-      if width ~= M.applied_width then M.user_width = width end
+      if width ~= M.applied_width then
+        M.user_width = width
+      end
       return
     end
   end
@@ -289,7 +346,9 @@ end
 
 local function jump_to_suggestion(index)
   local r = (M.suggestion_ranges or {})[index]
-  if not r or not M.is_open() or not M.buf or not vim.api.nvim_buf_is_valid(M.buf) then return end
+  if not r or not M.is_open() or not M.buf or not vim.api.nvim_buf_is_valid(M.buf) then
+    return
+  end
   pcall(vim.api.nvim_win_set_cursor, M.win, { r.first, 0 })
   M.update_selection()
 end
@@ -298,20 +357,30 @@ end
 -- at the ends so repeated presses cycle the whole list.
 function M.select_next()
   local ranges = M.suggestion_ranges or {}
-  if #ranges == 0 or not M.is_open() then return end
+  if #ranges == 0 or not M.is_open() then
+    return
+  end
   local line = vim.api.nvim_win_get_cursor(M.win)[1]
   for i, r in ipairs(ranges) do
-    if r.first > line then jump_to_suggestion(i) return end
+    if r.first > line then
+      jump_to_suggestion(i)
+      return
+    end
   end
   jump_to_suggestion(1)
 end
 
 function M.select_prev()
   local ranges = M.suggestion_ranges or {}
-  if #ranges == 0 or not M.is_open() then return end
+  if #ranges == 0 or not M.is_open() then
+    return
+  end
   local line = vim.api.nvim_win_get_cursor(M.win)[1]
   for i = #ranges, 1, -1 do
-    if ranges[i].first < line then jump_to_suggestion(i) return end
+    if ranges[i].first < line then
+      jump_to_suggestion(i)
+      return
+    end
   end
   jump_to_suggestion(#ranges)
 end
@@ -321,11 +390,15 @@ end
 function M.open(open_opts)
   open_opts = open_opts or {}
   local focus = open_opts.focus
-  if focus == nil then focus = (config.get().ui or {}).focus == true end
+  if focus == nil then
+    focus = (config.get().ui or {}).focus == true
+  end
   M.render()
   if M.is_open() then
     M.apply_width()
-    if focus then vim.api.nvim_set_current_win(M.win) end
+    if focus then
+      vim.api.nvim_set_current_win(M.win)
+    end
     return
   end
   local prev_win = vim.api.nvim_get_current_win()
@@ -343,25 +416,41 @@ function M.open(open_opts)
     vim.keymap.set("n", lhs, rhs, { buffer = M.buf, silent = true })
   end
   map("q", M.close)
-  map("r", function() require("master-hand").suggest() end)
-  map("<CR>", function() require("master-hand").suggestion_menu() end)
+  map("r", function()
+    require("master-hand").suggest()
+  end)
+  map("<CR>", function()
+    require("master-hand").suggestion_menu()
+  end)
   map("<Tab>", M.select_next)
   map("<S-Tab>", M.select_prev)
-  map("a", function() require("master-hand").accept_suggestion() end)
-  map("d", function() require("master-hand").feedback("dismissed") end)
-  map("p", function() require("master-hand").feedback("postponed") end)
+  map("a", function()
+    require("master-hand").accept_suggestion()
+  end)
+  map("d", function()
+    require("master-hand").feedback("dismissed")
+  end)
+  map("p", function()
+    require("master-hand").feedback("postponed")
+  end)
   map("K", M.preview_selected)
   map("v", M.view_selected)
-  map("y", function() require("master-hand").yank_suggestion_prompt() end)
+  map("y", function()
+    require("master-hand").yank_suggestion_prompt()
+  end)
   map("o", M.open_selected_file)
-  map("u", function() require("master-hand").undo_dismiss() end)
+  map("u", function()
+    require("master-hand").undo_dismiss()
+  end)
   map("?", function()
     M.show_help = not M.show_help
     M.render()
   end)
   for i = 1, 9 do
     local idx = i
-    map(tostring(i), function() jump_to_suggestion(idx) end)
+    map(tostring(i), function()
+      jump_to_suggestion(idx)
+    end)
   end
   -- Buffer-local, dies with the wiped buffer on close; only reads cursor state.
   vim.api.nvim_create_autocmd("CursorMoved", { buffer = M.buf, callback = M.update_selection })
@@ -377,11 +466,17 @@ function M.close()
 end
 
 function M.suggestion_under_cursor()
-  if not M.buf or not vim.api.nvim_buf_is_valid(M.buf) then return nil end
+  if not M.buf or not vim.api.nvim_buf_is_valid(M.buf) then
+    return nil
+  end
   local win = M.is_open() and M.win or vim.api.nvim_get_current_win()
-  if vim.api.nvim_win_get_buf(win) ~= M.buf then return nil end
+  if vim.api.nvim_win_get_buf(win) ~= M.buf then
+    return nil
+  end
   local r = range_at(vim.api.nvim_win_get_cursor(win)[1])
-  if r then return state.suggestion(r.index) end
+  if r then
+    return state.suggestion(r.index)
+  end
 end
 
 local function wrapped(prefix, text, width)
@@ -397,7 +492,9 @@ local function wrapped(prefix, text, width)
       table.insert(out, string.rep(" ", #prefix) .. raw)
     end
   end
-  if #out == 0 then table.insert(out, prefix) end
+  if #out == 0 then
+    table.insert(out, prefix)
+  end
   return out
 end
 
@@ -415,7 +512,9 @@ function M.preview_selected()
   local preview_lines = { one_line(s.title) }
   vim.list_extend(preview_lines, wrapped("reason: ", s.reason, width))
   table.insert(preview_lines, string.format("confidence: %.2f | action: %s", s.confidence or 0, one_line(s.action_type)))
-  if s.files and #s.files > 0 then table.insert(preview_lines, "files: " .. one_line(table.concat(s.files, ", "))) end
+  if s.files and #s.files > 0 then
+    table.insert(preview_lines, "files: " .. one_line(table.concat(s.files, ", ")))
+  end
   table.insert(preview_lines, "next: " .. one_line(s.next_action))
 
   local buf = vim.api.nvim_create_buf(false, true)
@@ -479,19 +578,27 @@ function M.view_selected()
     M.show_text(s.title, vim.inspect(s))
     return
   end
-  if state.data.last_command then M.show_text("Master Hand Command Output", vim.inspect(state.data.last_command)) end
+  if state.data.last_command then
+    M.show_text("Master Hand Command Output", vim.inspect(state.data.last_command))
+  end
 end
 
 local function absolute_file(file)
-  if not file or file == "" then return nil end
-  if file:match("^/") then return file end
+  if not file or file == "" then
+    return nil
+  end
+  if file:match("^/") then
+    return file
+  end
   return (state.data.root or vim.uv.cwd()) .. "/" .. file
 end
 
 local function goto_previous_normal_window()
   local current = vim.api.nvim_get_current_win()
   pcall(vim.cmd, "wincmd p")
-  if vim.api.nvim_get_current_win() ~= current and vim.api.nvim_get_current_buf() ~= M.buf then return true end
+  if vim.api.nvim_get_current_win() ~= current and vim.api.nvim_get_current_buf() ~= M.buf then
+    return true
+  end
   for _, win in ipairs(vim.api.nvim_list_wins()) do
     if win ~= M.win and vim.api.nvim_win_is_valid(win) then
       vim.api.nvim_set_current_win(win)
@@ -512,9 +619,13 @@ function M.open_selected_file(s)
     vim.notify("suggestion has no files", vim.log.levels.WARN)
     return
   end
-  if not goto_previous_normal_window() then vim.cmd("vsplit") end
+  if not goto_previous_normal_window() then
+    vim.cmd("vsplit")
+  end
   local ok, err = pcall(vim.cmd, "edit " .. vim.fn.fnameescape(absolute_file(file)))
-  if not ok then vim.notify("open file failed: " .. tostring(err), vim.log.levels.ERROR) end
+  if not ok then
+    vim.notify("open file failed: " .. tostring(err), vim.log.levels.ERROR)
+  end
 end
 
 return M

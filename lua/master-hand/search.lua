@@ -38,12 +38,16 @@ end
 
 local function parse_rg(res, limit)
   local out = {}
-  if res.code ~= 0 and (res.stdout or "") == "" then return out end
+  if res.code ~= 0 and (res.stdout or "") == "" then
+    return out
+  end
   for line in (res.stdout or ""):gmatch("[^\n]+") do
     local file, lnum, col, text = line:match("^([^:]+):(%d+):(%d+):(.*)$")
     if file and not path.is_ignored(file, config.get().ignore) then
       table.insert(out, { file = file, lnum = tonumber(lnum), col = tonumber(col), text = vim.trim(text) })
-      if #out >= limit then break end
+      if #out >= limit then
+        break
+      end
     end
   end
   return out
@@ -55,12 +59,16 @@ local function rg_available()
 end
 
 function M.rg(root, query, limit)
-  if not query or query == "" or not rg_available() then return {} end
+  if not query or query == "" or not rg_available() then
+    return {}
+  end
   limit = limit or 40
   local ok, res = pcall(function()
     return vim.system(rg_args(query), { cwd = root, text = true, timeout = timeout_ms() }):wait()
   end)
-  if not ok then return {} end
+  if not ok then
+    return {}
+  end
   return parse_rg(res, limit)
 end
 
@@ -68,23 +76,35 @@ end
 -- (parse_rg uses path.is_ignored -> vim.fn, banned in on_exit's fast-event
 -- context). Failures degrade to {} and cb always runs.
 function M.rg_async(root, query, limit, cb)
-  if not query or query == "" or not rg_available() then cb({}); return end
+  if not query or query == "" or not rg_available() then
+    cb({})
+    return
+  end
   limit = limit or 40
   local ok = pcall(vim.system, rg_args(query), { cwd = root, text = true, timeout = timeout_ms() }, function(res)
-    vim.schedule(function() cb(parse_rg(res, limit)) end)
+    vim.schedule(function()
+      cb(parse_rg(res, limit))
+    end)
   end)
-  if not ok then cb({}) end
+  if not ok then
+    cb({})
+  end
 end
 
 function M.rg_matches_async(root, pattern, limit, cb)
-  if not pattern or pattern == "" or not rg_available() then cb({}); return end
+  if not pattern or pattern == "" or not rg_available() then
+    cb({})
+    return
+  end
   limit = limit or 100
   local ok = pcall(vim.system, rg_match_args(pattern), { cwd = root, text = true, timeout = timeout_ms() }, function(res)
     vim.schedule(function()
       cb(parse_rg(res, limit))
     end)
   end)
-  if not ok then cb({}) end
+  if not ok then
+    cb({})
+  end
 end
 
 function M.goal_terms(goal)
@@ -115,7 +135,9 @@ function M.related_to_goal(root, goal, limit)
   local out, seen = {}, {}
   local terms = M.goal_terms(goal)
   for i, term in ipairs(terms) do
-    if i > MAX_GOAL_TERMS then break end
+    if i > MAX_GOAL_TERMS then
+      break
+    end
     add_goal_hits(out, seen, M.rg(root, term, limit or 20), term)
   end
   return out
@@ -130,7 +152,10 @@ function M.related_to_goal_async(root, goal, limit, cb)
   local i = 0
   local function next_term()
     i = i + 1
-    if i > max_terms then cb(out); return end
+    if i > max_terms then
+      cb(out)
+      return
+    end
     local term = terms[i]
     M.rg_async(root, term, limit or 20, function(hits)
       add_goal_hits(out, seen, hits, term)
@@ -143,12 +168,18 @@ end
 function M.symbols(bufnr)
   bufnr = bufnr or vim.api.nvim_get_current_buf()
   local ok, parser = pcall(vim.treesitter.get_parser, bufnr)
-  if not ok or not parser then return {} end
+  if not ok or not parser then
+    return {}
+  end
   local lang = parser:lang()
   local okq, query = pcall(vim.treesitter.query.get, lang, "locals")
-  if not okq or not query then return {} end
+  if not okq or not query then
+    return {}
+  end
   local tree = parser:parse()[1]
-  if not tree then return {} end
+  if not tree then
+    return {}
+  end
   local out = {}
   for id, node in query:iter_captures(tree:root(), bufnr, 0, -1) do
     local name = query.captures[id]

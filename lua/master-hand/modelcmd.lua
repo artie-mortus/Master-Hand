@@ -25,8 +25,12 @@ local model_providers = {
 }
 
 local function normalize_provider(provider)
-  if provider == "openai" then return "openai_compatible" end
-  if provider == "ollama_cloud" or provider == "ollama-cloud" then return "ollama" end
+  if provider == "openai" then
+    return "openai_compatible"
+  end
+  if provider == "ollama_cloud" or provider == "ollama-cloud" then
+    return "ollama"
+  end
   return provider
 end
 
@@ -36,13 +40,19 @@ end
 
 local function infer_provider(model_name)
   model_name = (model_name or ""):lower()
-  if model_name:match("^gpt%-?%d") or model_name:match("^o%d") then return "openai_compatible" end
+  if model_name:match("^gpt%-?%d") or model_name:match("^o%d") then
+    return "openai_compatible"
+  end
   return "ollama"
 end
 
 local function apply_model_defaults(update)
-  if not update.provider and update.name and update.name ~= vim.NIL then update.provider = infer_provider(update.name) end
-  if not update.provider then return update end
+  if not update.provider and update.name and update.name ~= vim.NIL then
+    update.provider = infer_provider(update.name)
+  end
+  if not update.provider then
+    return update
+  end
   local cloud = is_ollama_cloud(update.provider)
   update.provider = normalize_provider(update.provider)
   if cloud then
@@ -63,36 +73,69 @@ local function apply_model_defaults(update)
   else
     update.endpoint = vim.NIL
     update.api_key_env = vim.NIL
-    if auth.is_account_provider(update.provider) then update.api_key = vim.NIL end
+    if auth.is_account_provider(update.provider) then
+      update.api_key = vim.NIL
+    end
   end
-  if update.provider == "auto" or update.provider == "none" or update.provider == "codex" or update.provider == "claude" or update.provider == "gemini" or update.provider == "pi" then update.name = vim.NIL end
+  if
+    update.provider == "auto"
+    or update.provider == "none"
+    or update.provider == "codex"
+    or update.provider == "claude"
+    or update.provider == "gemini"
+    or update.provider == "pi"
+  then
+    update.name = vim.NIL
+  end
   return update
 end
 
 local function model_summary()
   local model = config.get().model or {}
   local parts = { "provider=" .. tostring(model.provider or "?") }
-  if model.selection and model.selection ~= "" then table.insert(parts, "selection=" .. tostring(model.selection)) end
-  if model.ranked and #model.ranked > 0 then table.insert(parts, "ranked=" .. tostring(#model.ranked)) end
-  if model.name and model.name ~= "" then table.insert(parts, "name=" .. model.name) end
-  if model.endpoint and model.endpoint ~= "" then table.insert(parts, "endpoint=" .. model.endpoint) end
-  if model.api_key_env and model.api_key_env ~= "" then table.insert(parts, "api_key_env=" .. model.api_key_env) end
-  if model.api_key and model.api_key ~= "" then table.insert(parts, "api_key=" .. auth.mask(model.api_key)) end
-  if model.executable and model.executable ~= "" then table.insert(parts, "executable=" .. model.executable) end
+  if model.selection and model.selection ~= "" then
+    table.insert(parts, "selection=" .. tostring(model.selection))
+  end
+  if model.ranked and #model.ranked > 0 then
+    table.insert(parts, "ranked=" .. tostring(#model.ranked))
+  end
+  if model.name and model.name ~= "" then
+    table.insert(parts, "name=" .. model.name)
+  end
+  if model.endpoint and model.endpoint ~= "" then
+    table.insert(parts, "endpoint=" .. model.endpoint)
+  end
+  if model.api_key_env and model.api_key_env ~= "" then
+    table.insert(parts, "api_key_env=" .. model.api_key_env)
+  end
+  if model.api_key and model.api_key ~= "" then
+    table.insert(parts, "api_key=" .. auth.mask(model.api_key))
+  end
+  if model.executable and model.executable ~= "" then
+    table.insert(parts, "executable=" .. model.executable)
+  end
   return table.concat(parts, " ")
 end
 
 local function parse_model_args(args)
   args = args or {}
-  if #args == 0 then return nil end
+  if #args == 0 then
+    return nil
+  end
   local update = {}
   local has_kv = false
-  for _, arg in ipairs(args) do if arg:find("=", 1, true) then has_kv = true end end
+  for _, arg in ipairs(args) do
+    if arg:find("=", 1, true) then
+      has_kv = true
+    end
+  end
   if has_kv then
     for _, arg in ipairs(args) do
       local k, v = arg:match("^([^=]+)=(.*)$")
       if k then
-        if k == "model" then k = "name" end
+        if k == "model" then
+          k = "name"
+        end
         update[k] = v ~= "" and v or vim.NIL
       end
     end
@@ -102,7 +145,9 @@ local function parse_model_args(args)
   local first = args[1]
   if first == "fixed" then
     update.selection = "fixed"
-    if #args == 1 then return update end
+    if #args == 1 then
+      return update
+    end
     table.remove(args, 1)
     local nested = parse_model_args(args) or {}
     nested.selection = "fixed"
@@ -125,11 +170,15 @@ end
 local function current_provider_label()
   local m = config.get().model or {}
   if m.provider == "openai_compatible" then
-    if m.endpoint and not m.endpoint:match("api%.openai%.com") then return "openai_compatible" end
+    if m.endpoint and not m.endpoint:match("api%.openai%.com") then
+      return "openai_compatible"
+    end
     return "openai"
   end
   if m.provider == "ollama" then
-    if m.endpoint and m.endpoint:match("ollama%.com") then return "ollama-cloud" end
+    if m.endpoint and m.endpoint:match("ollama%.com") then
+      return "ollama-cloud"
+    end
     return "ollama"
   end
   return m.provider
@@ -194,7 +243,11 @@ local function pick_model_name_input(provider)
   local default = current_provider_label() == provider and (config.get().model or {}).name or ""
   vim.ui.input({ prompt = "Model name (empty = default): ", default = default }, function(input)
     -- Empty or cancelled input applies the provider only.
-    if not input or input == "" then apply_model({ provider }) else apply_model({ provider, input }) end
+    if not input or input == "" then
+      apply_model({ provider })
+    else
+      apply_model({ provider, input })
+    end
   end)
 end
 
@@ -202,19 +255,29 @@ end
 -- when the picker choice matches the active provider (keeps custom endpoints and
 -- key envs), otherwise the provider's defaults.
 local function probe_model_for(provider)
-  if current_provider_label() == provider then return vim.deepcopy(config.get().model or {}) end
+  if current_provider_label() == provider then
+    return vim.deepcopy(config.get().model or {})
+  end
   local update = apply_model_defaults({ provider = provider })
   local probe = {}
   for k, v in pairs(update) do
-    if v ~= vim.NIL then probe[k] = v end
+    if v ~= vim.NIL then
+      probe[k] = v
+    end
   end
   return probe
 end
 
 local function format_token_count(n)
-  if not n then return nil end
-  if n >= 1000000 then return string.format("%gM", n / 1000000) end
-  if n >= 1000 then return string.format("%dK", math.floor(n / 1000)) end
+  if not n then
+    return nil
+  end
+  if n >= 1000000 then
+    return string.format("%gM", n / 1000000)
+  end
+  if n >= 1000 then
+    return string.format("%dK", math.floor(n / 1000))
+  end
   return tostring(n)
 end
 
@@ -224,8 +287,12 @@ end
 local function model_item_label(item)
   local parts = { item.id }
   local ctx = format_token_count(item.context)
-  if ctx then table.insert(parts, ctx .. " ctx") end
-  if item.reasoning then table.insert(parts, "think") end
+  if ctx then
+    table.insert(parts, ctx .. " ctx")
+  end
+  if item.reasoning then
+    table.insert(parts, "think")
+  end
   if item.cost_input and item.cost_output then
     table.insert(parts, string.format("$%.4g/$%.4g", item.cost_input, item.cost_output))
   end
@@ -236,7 +303,9 @@ local function pick_model_from_list(provider)
   vim.notify("Master Hand: fetching " .. provider .. " model list…")
   providers.list_models(probe_model_for(provider), function(items, err)
     if not items or #items == 0 then
-      if err then vim.notify("Master Hand: could not list " .. provider .. " models (" .. tostring(err) .. "); enter a name", vim.log.levels.WARN) end
+      if err then
+        vim.notify("Master Hand: could not list " .. provider .. " models (" .. tostring(err) .. "); enter a name", vim.log.levels.WARN)
+      end
       pick_model_name_input(provider)
       return
     end
@@ -254,12 +323,20 @@ local function pick_model_from_list(provider)
       prompt = provider .. " model",
       format_item = function(id)
         local label = label_for[id] or id
-        if id == current_name then return label .. "  (current)" end
+        if id == current_name then
+          return label .. "  (current)"
+        end
         return label
       end,
     }, function(choice)
-      if not choice then notify_current_model(); return end
-      if choice == manual then pick_model_name_input(provider); return end
+      if not choice then
+        notify_current_model()
+        return
+      end
+      if choice == manual then
+        pick_model_name_input(provider)
+        return
+      end
       apply_model({ provider, choice })
     end)
   end)
@@ -269,7 +346,11 @@ local function pick_ollama_model()
   providers.list_ollama_models(function(names)
     if not names or #names == 0 then
       vim.ui.input({ prompt = "Ollama model name (empty = auto-pick): " }, function(input)
-        if not input or input == "" then apply_model({ "ollama" }) else apply_model({ "ollama", input }) end
+        if not input or input == "" then
+          apply_model({ "ollama" })
+        else
+          apply_model({ "ollama", input })
+        end
       end)
       return
     end
@@ -277,8 +358,15 @@ local function pick_ollama_model()
     local items = { auto }
     vim.list_extend(items, names)
     vim.ui.select(items, { prompt = "Ollama model" }, function(choice)
-      if not choice then notify_current_model(); return end
-      if choice == auto then apply_model({ "ollama" }) else apply_model({ "ollama", choice }) end
+      if not choice then
+        notify_current_model()
+        return
+      end
+      if choice == auto then
+        apply_model({ "ollama" })
+      else
+        apply_model({ "ollama", choice })
+      end
     end)
   end)
 end
@@ -300,11 +388,16 @@ local function open_model_picker()
   vim.ui.select(provider_choices, {
     prompt = "Master Hand model (" .. model_summary() .. ")",
     format_item = function(item)
-      if item.value == current then return item.desc .. "  (current)" end
+      if item.value == current then
+        return item.desc .. "  (current)"
+      end
       return item.desc
     end,
   }, function(choice)
-    if not choice then notify_current_model(); return end
+    if not choice then
+      notify_current_model()
+      return
+    end
     on_provider_chosen(choice.value)
   end)
 end
@@ -338,7 +431,10 @@ local function run_login_background(argv)
       if res.code == 0 then
         vim.notify("Master Hand auth login complete" .. (output ~= "" and (": " .. output) or ""))
       else
-        vim.notify("Master Hand auth login failed" .. (output ~= "" and (": " .. output) or (" (exit " .. tostring(res.code) .. ")")), vim.log.levels.ERROR)
+        vim.notify(
+          "Master Hand auth login failed" .. (output ~= "" and (": " .. output) or (" (exit " .. tostring(res.code) .. ")")),
+          vim.log.levels.ERROR
+        )
       end
     end)
   end)
@@ -356,7 +452,9 @@ function M.auth(args)
 
   if args[1] == "clear" then
     local env = auth.default_env(config.get().model)
-    if env then vim.env[env] = nil end
+    if env then
+      vim.env[env] = nil
+    end
     config.set_model({ api_key = vim.NIL, api_key_env = vim.NIL })
     vim.notify("Master Hand auth cleared: " .. auth.status(config.get().model))
     return
@@ -377,15 +475,32 @@ function M.auth(args)
       return
     end
     run_login_background(argv)
-    vim.notify("Master Hand auth login started in background for " .. tostring(config.get().model.provider) .. "; browser may open if provider requires it")
+    vim.notify(
+      "Master Hand auth login started in background for "
+        .. tostring(config.get().model.provider)
+        .. "; browser may open if provider requires it"
+    )
     return
   end
   if auth.is_account_provider(current_model_with(update).provider) then
     config.set_model(update)
     if not value or value == "" or value == "status" then
-      vim.notify("Master Hand auth: " .. auth.status(config.get().model) .. " (run :MHAuth " .. tostring(config.get().model.provider) .. " login if needed)")
+      vim.notify(
+        "Master Hand auth: "
+          .. auth.status(config.get().model)
+          .. " (run :MHAuth "
+          .. tostring(config.get().model.provider)
+          .. " login if needed)"
+      )
     else
-      vim.notify("Master Hand auth: " .. tostring(config.get().model.provider) .. " uses account login, not API keys. Run :MHAuth " .. tostring(config.get().model.provider) .. " login", vim.log.levels.WARN)
+      vim.notify(
+        "Master Hand auth: "
+          .. tostring(config.get().model.provider)
+          .. " uses account login, not API keys. Run :MHAuth "
+          .. tostring(config.get().model.provider)
+          .. " login",
+        vim.log.levels.WARN
+      )
     end
     return
   end

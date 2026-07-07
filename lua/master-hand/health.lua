@@ -21,16 +21,26 @@ local function tool(name, ok_msg, warn_msg)
 end
 
 local function repo_root()
-  if vim.fs and vim.fs.root then return vim.fs.root(vim.uv.cwd(), ".git") end
+  if vim.fs and vim.fs.root then
+    return vim.fs.root(vim.uv.cwd(), ".git")
+  end
   local found = vim.fn.finddir(".git", ".;")
-  if found == "" then return nil end
+  if found == "" then
+    return nil
+  end
   return vim.fn.fnamemodify(found, ":h")
 end
 
 local function model_executable(model)
-  if model.executable and model.executable ~= "" then return model.executable end
-  if type(model.command) == "table" and model.command[1] then return model.command[1] end
-  if model.provider == "cli" then return nil end
+  if model.executable and model.executable ~= "" then
+    return model.executable
+  end
+  if type(model.command) == "table" and model.command[1] then
+    return model.command[1]
+  end
+  if model.provider == "cli" then
+    return nil
+  end
   return model.provider
 end
 
@@ -44,12 +54,20 @@ local function check_model()
   end
   if auth.is_account_provider(provider) then
     local exe = model_executable(model)
-    if executable(exe) then h().ok("model executable found: " .. exe) else h().warn("model executable missing: " .. tostring(exe or "configure model.command")) end
+    if executable(exe) then
+      h().ok("model executable found: " .. exe)
+    else
+      h().warn("model executable missing: " .. tostring(exe or "configure model.command"))
+    end
     h().info("model auth: " .. auth.status(model))
     return
   end
   local status = auth.status(model)
-  if status:find("auth=missing", 1, true) then h().warn("model auth: " .. status) else h().ok("model auth: " .. status) end
+  if status:find("auth=missing", 1, true) then
+    h().warn("model auth: " .. status)
+  else
+    h().ok("model auth: " .. status)
+  end
 end
 
 local function check_agent()
@@ -64,19 +82,37 @@ local function check_agent()
   if adapter == "auto" then
     h().info("auto adapter selects tmux, zellij, or terminal at dispatch time")
     for _, name in ipairs({ "tmux", "zellij", "pi", "codex" }) do
-      if executable(name) then h().ok("optional agent executable found: " .. name) else h().warn("optional agent executable missing: " .. name) end
+      if executable(name) then
+        h().ok("optional agent executable found: " .. name)
+      else
+        h().warn("optional agent executable missing: " .. name)
+      end
     end
     return
   end
 
   local required = nil
-  if adapter == "tmux" then required = "tmux" end
-  if adapter == "zellij" then required = "zellij" end
-  if adapter == "codex" then required = "codex" end
-  if adapter == "pi" or adapter == "terminal" then required = agent.executable or "pi" end
-  if type(agent.command) == "table" and agent.command[1] then required = agent.command[1] end
+  if adapter == "tmux" then
+    required = "tmux"
+  end
+  if adapter == "zellij" then
+    required = "zellij"
+  end
+  if adapter == "codex" then
+    required = "codex"
+  end
+  if adapter == "pi" or adapter == "terminal" then
+    required = agent.executable or "pi"
+  end
+  if type(agent.command) == "table" and agent.command[1] then
+    required = agent.command[1]
+  end
   if required then
-    if executable(required) then h().ok("agent executable found: " .. required) else h().warn("agent executable missing: " .. required) end
+    if executable(required) then
+      h().ok("agent executable found: " .. required)
+    else
+      h().warn("agent executable missing: " .. required)
+    end
   end
 end
 
@@ -86,16 +122,26 @@ local function check_storage()
     return
   end
   local dir = vim.fn.stdpath("state")
-  if vim.fn.filewritable(dir) == 2 then h().ok("state directory writable: " .. dir) else h().warn("state directory is not writable: " .. dir) end
+  if vim.fn.filewritable(dir) == 2 then
+    h().ok("state directory writable: " .. dir)
+  else
+    h().warn("state directory is not writable: " .. dir)
+  end
 end
 
 function M.check()
   h().start("master-hand")
-  if vim.fn.has("nvim-0.10") == 1 then h().ok("Neovim 0.10+ detected") else h()["error"]("Neovim 0.10+ required") end
+  if vim.fn.has("nvim-0.10") == 1 then
+    h().ok("Neovim 0.10+ detected")
+  else
+    h()["error"]("Neovim 0.10+ required")
+  end
 
   if executable("git") then
     h().ok("git found")
-    if not repo_root() then h().warn("not inside a git repo; context will be limited") end
+    if not repo_root() then
+      h().warn("not inside a git repo; context will be limited")
+    end
   else
     h()["error"]("git not found; repo context will not work")
   end

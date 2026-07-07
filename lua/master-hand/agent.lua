@@ -17,10 +17,14 @@ local function shell_quote(value)
 end
 
 local function replace_vars(value, vars)
-  if type(value) ~= "string" then return value end
+  if type(value) ~= "string" then
+    return value
+  end
   -- "$" as a whole argv element is prompt shorthand; embedded "$" stays
   -- literal so env-var-looking arguments are never rewritten.
-  if value == "$" then return tostring(vars.prompt or "") end
+  if value == "$" then
+    return tostring(vars.prompt or "")
+  end
   return (value:gsub("{([%w_]+)}", function(key)
     return tostring(vars[key] or "")
   end))
@@ -62,8 +66,12 @@ function M.prompt(suggestion)
 end
 
 local function configured_executable(opts)
-  if opts.executable and opts.executable ~= "" then return opts.executable end
-  if opts.adapter == "codex" then return "codex" end
+  if opts.executable and opts.executable ~= "" then
+    return opts.executable
+  end
+  if opts.adapter == "codex" then
+    return "codex"
+  end
   return "pi"
 end
 
@@ -78,7 +86,9 @@ local function default_command(opts, prompt, root)
   end
   if adapter == "tmux" or (adapter == "auto" and vim.env.TMUX and (opts.target or vim.env.MASTER_HAND_TMUX_TARGET)) then
     local target = opts.target or vim.env.MASTER_HAND_TMUX_TARGET
-    if not target or target == "" then return nil, "agent.target or MASTER_HAND_TMUX_TARGET required for tmux" end
+    if not target or target == "" then
+      return nil, "agent.target or MASTER_HAND_TMUX_TARGET required for tmux"
+    end
     -- send-keys types into the target pane: every newline acts as Enter, so a
     -- multi-line prompt would execute line by line in a shell pane. Collapse to
     -- one line and send literally (-l), with Enter as a separate command.
@@ -96,21 +106,29 @@ end
 function M.argv(opts, prompt, root)
   opts = opts or {}
   local vars = { prompt = prompt, root = root, prompt_q = shell_quote(prompt), root_q = shell_quote(root) }
-  if type(opts.command) == "string" then return nil, "command must be an argv table (list of strings)" end
+  if type(opts.command) == "string" then
+    return nil, "command must be an argv table (list of strings)"
+  end
   if type(opts.command) == "table" and opts.command[1] then
     local out = {}
     for i, part in ipairs(opts.command) do
-      if type(part) ~= "string" then return nil, "command must be an argv table (list of strings)" end
+      if type(part) ~= "string" then
+        return nil, "command must be an argv table (list of strings)"
+      end
       out[i] = replace_vars(part, vars)
     end
     return out
   end
-  if opts.command ~= nil then return nil, "command must be an argv table (list of strings)" end
+  if opts.command ~= nil then
+    return nil, "command must be an argv table (list of strings)"
+  end
   return default_command(opts, prompt, root)
 end
 
 local function run_checktime()
-  if config.get().agent.set_autoread ~= false then vim.o.autoread = true end
+  if config.get().agent.set_autoread ~= false then
+    vim.o.autoread = true
+  end
   pcall(vim.cmd, "checktime")
 end
 
@@ -134,17 +152,25 @@ end
 
 function M.start_sync_poll()
   local opts = config.get().agent or {}
-  if opts.auto_checktime == false then return end
+  if opts.auto_checktime == false then
+    return
+  end
   M.stop_sync_poll()
   local interval = tonumber(opts.checktime_interval_ms) or 2000
   local duration = tonumber(opts.checktime_duration_ms) or 120000
   local stop_at = vim.uv.now() + duration
   run_checktime()
   sync_timer = vim.uv.new_timer()
-  sync_timer:start(interval, interval, vim.schedule_wrap(function()
-    run_checktime()
-    if vim.uv.now() >= stop_at then M.stop_sync_poll() end
-  end))
+  sync_timer:start(
+    interval,
+    interval,
+    vim.schedule_wrap(function()
+      run_checktime()
+      if vim.uv.now() >= stop_at then
+        M.stop_sync_poll()
+      end
+    end)
+  )
 end
 
 function M.sync()
@@ -152,32 +178,58 @@ function M.sync()
 end
 
 local function use_neovim_terminal(opts)
-  if type(opts.command) == "table" then return false end
+  if type(opts.command) == "table" then
+    return false
+  end
   local adapter = opts.adapter or "auto"
-  if adapter == "terminal" then return true end
-  if adapter ~= "auto" then return false end
-  if vim.env.ZELLIJ then return false end
-  if vim.env.TMUX and (opts.target or vim.env.MASTER_HAND_TMUX_TARGET) then return false end
+  if adapter == "terminal" then
+    return true
+  end
+  if adapter ~= "auto" then
+    return false
+  end
+  if vim.env.ZELLIJ then
+    return false
+  end
+  if vim.env.TMUX and (opts.target or vim.env.MASTER_HAND_TMUX_TARGET) then
+    return false
+  end
   return true
 end
 
 function M.dispatch(suggestion, cb)
   local opts = config.get().agent or {}
-  if not opts.enabled then return nil, "agent handoff disabled" end
+  if not opts.enabled then
+    return nil, "agent handoff disabled"
+  end
   local root = state.data.root or vim.uv.cwd()
   local prompt = M.prompt(suggestion)
   local argv, err = M.argv(opts, prompt, root)
-  if not argv then return nil, err end
+  if not argv then
+    return nil, err
+  end
 
   if use_neovim_terminal(opts) then
-    if vim.fn.executable(argv[1]) ~= 1 then return nil, "agent executable not found: " .. tostring(argv[1]) end
+    if vim.fn.executable(argv[1]) ~= 1 then
+      return nil, "agent executable not found: " .. tostring(argv[1])
+    end
     local ok, err = pcall(vim.cmd, opts.terminal_cmd or "botright split")
-    if not ok then return nil, err end
-    ok, err = pcall(vim.fn.termopen, argv, { cwd = root, on_exit = vim.schedule_wrap(function()
-      M.sync()
-      if cb then cb(true) end
-    end) })
-    if not ok then return nil, err end
+    if not ok then
+      return nil, err
+    end
+    ok, err = pcall(
+      vim.fn.termopen,
+      argv,
+      { cwd = root, on_exit = vim.schedule_wrap(function()
+        M.sync()
+        if cb then
+          cb(true)
+        end
+      end) }
+    )
+    if not ok then
+      return nil, err
+    end
     M.start_sync_poll()
     return { argv = argv, prompt = prompt }
   end
@@ -185,14 +237,27 @@ function M.dispatch(suggestion, cb)
   local sys_opts = { cwd = root, text = true }
   -- Handoffs are long-running by design: no default kill timeout. Users can
   -- bound them with agent.timeout_ms when they want a hard cap.
-  if tonumber(opts.timeout_ms) then sys_opts.timeout = tonumber(opts.timeout_ms) end
+  if tonumber(opts.timeout_ms) then
+    sys_opts.timeout = tonumber(opts.timeout_ms)
+  end
   local handle
-  local ok, handle_or_err = pcall(vim.system, argv, sys_opts, vim.schedule_wrap(function(res)
-    if handle then live_handles[handle] = nil end
-    M.sync()
-    if cb then cb(res and res.code == 0, res) end
-  end))
-  if not ok then return nil, handle_or_err end
+  local ok, handle_or_err = pcall(
+    vim.system,
+    argv,
+    sys_opts,
+    vim.schedule_wrap(function(res)
+      if handle then
+        live_handles[handle] = nil
+      end
+      M.sync()
+      if cb then
+        cb(res and res.code == 0, res)
+      end
+    end)
+  )
+  if not ok then
+    return nil, handle_or_err
+  end
   handle = handle_or_err
   -- schedule_wrap defers the exit callback to the main loop, so this tracking
   -- write always lands before the callback can untrack the handle.

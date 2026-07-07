@@ -87,16 +87,24 @@ M.defaults = {
 local is_list = vim.islist or vim.tbl_islist
 
 local function is_list_value(value, default_value)
-  if type(value) ~= "table" or not is_list(value) then return false end
+  if type(value) ~= "table" or not is_list(value) then
+    return false
+  end
   return next(value) ~= nil or (type(default_value) == "table" and is_list(default_value))
 end
 
 local function merge(defaults, opts)
   defaults = defaults or {}
   opts = opts or {}
-  if type(opts) ~= "table" then return vim.deepcopy(opts) end
-  if is_list_value(opts, defaults) then return vim.deepcopy(opts) end
-  if type(defaults) ~= "table" or is_list(defaults) then return vim.deepcopy(opts) end
+  if type(opts) ~= "table" then
+    return vim.deepcopy(opts)
+  end
+  if is_list_value(opts, defaults) then
+    return vim.deepcopy(opts)
+  end
+  if type(defaults) ~= "table" or is_list(defaults) then
+    return vim.deepcopy(opts)
+  end
 
   local out = vim.deepcopy(defaults)
   for key, value in pairs(opts) do

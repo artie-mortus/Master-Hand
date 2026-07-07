@@ -6,13 +6,33 @@ local providers = require("master-hand.providers")
 local M = {}
 
 local provider_names = {
-  "auto", "none", "ollama", "ollama-cloud", "openai", "anthropic",
-  "openrouter", "openai_compatible", "codex", "claude", "gemini", "pi", "cli",
+  "auto",
+  "none",
+  "ollama",
+  "ollama-cloud",
+  "openai",
+  "anthropic",
+  "openrouter",
+  "openai_compatible",
+  "codex",
+  "claude",
+  "gemini",
+  "pi",
+  "cli",
 }
 
 local model_key_stubs = {
-  "provider=", "model=", "selection=", "cloud_policy=", "ranking_max_tokens=",
-  "endpoint=", "api_key_env=", "api_key=", "executable=", "command=", "login_command=",
+  "provider=",
+  "model=",
+  "selection=",
+  "cloud_policy=",
+  "ranking_max_tokens=",
+  "endpoint=",
+  "api_key_env=",
+  "api_key=",
+  "executable=",
+  "command=",
+  "login_command=",
 }
 
 local kv_values = {
@@ -22,8 +42,21 @@ local kv_values = {
 }
 
 local auth_items = {
-  "openai", "openrouter", "anthropic", "ollama-cloud", "codex", "claude", "gemini", "pi", "cli",
-  "login", "env:OPENAI_API_KEY", "env:OPENROUTER_API_KEY", "env:ANTHROPIC_API_KEY", "env:OLLAMA_API_KEY", "clear",
+  "openai",
+  "openrouter",
+  "anthropic",
+  "ollama-cloud",
+  "codex",
+  "claude",
+  "gemini",
+  "pi",
+  "cli",
+  "login",
+  "env:OPENAI_API_KEY",
+  "env:OPENROUTER_API_KEY",
+  "env:ANTHROPIC_API_KEY",
+  "env:OLLAMA_API_KEY",
+  "clear",
 }
 
 -- Session cache of installed ollama model names; populated asynchronously.
@@ -34,7 +67,9 @@ local ollama_inflight = false
 local function complete_from(items, arglead)
   local out = {}
   for _, item in ipairs(items) do
-    if item:find(arglead, 1, true) == 1 then table.insert(out, item) end
+    if item:find(arglead, 1, true) == 1 then
+      table.insert(out, item)
+    end
   end
   return out
 end
@@ -47,8 +82,12 @@ end
 
 -- Refresh the cache in the background at most once per session, unless it is empty.
 function M.refresh_ollama_cache(force)
-  if ollama_inflight then return end
-  if ollama_refreshed and not force and #M._ollama_cache > 0 then return end
+  if ollama_inflight then
+    return
+  end
+  if ollama_refreshed and not force and #M._ollama_cache > 0 then
+    return
+  end
   ollama_inflight = true
   ollama_refreshed = true
   providers.list_ollama_models(function(names)
@@ -84,7 +123,9 @@ local model_probes = {
 
 local function probe_model_for(provider)
   local probe = vim.deepcopy(model_probes[provider])
-  if not probe then return nil end
+  if not probe then
+    return nil
+  end
   -- Reuse the live config's endpoint/key env when it points at the same provider,
   -- so custom openai_compatible deployments list their own models.
   local model = require("master-hand.config").get().model or {}
@@ -103,13 +144,19 @@ end
 
 function M.refresh_models_cache(provider, force)
   local probe = probe_model_for(provider)
-  if not probe or models_inflight[provider] then return end
-  if models_refreshed[provider] and not force and #(M._models_cache[provider] or {}) > 0 then return end
+  if not probe or models_inflight[provider] then
+    return
+  end
+  if models_refreshed[provider] and not force and #(M._models_cache[provider] or {}) > 0 then
+    return
+  end
   models_inflight[provider] = true
   models_refreshed[provider] = true
   providers.list_models(probe, function(items)
     local ids = {}
-    for _, item in ipairs(items or {}) do table.insert(ids, item.id) end
+    for _, item in ipairs(items or {}) do
+      table.insert(ids, item.id)
+    end
     M._models_cache[provider] = ids
     models_inflight[provider] = nil
   end)
@@ -128,7 +175,9 @@ end
 local function positional_context(arglead, cmdline)
   local parts = vim.split(cmdline or "", "%s+", { trimempty = true })
   table.remove(parts, 1) -- command name
-  if arglead ~= "" and #parts > 0 then table.remove(parts) end
+  if arglead ~= "" and #parts > 0 then
+    table.remove(parts)
+  end
   return parts
 end
 
@@ -144,7 +193,9 @@ local function complete_positional(prev, arglead)
   local first = prev[1]
   if first == "fixed" then
     local rest = {}
-    for i = 2, #prev do table.insert(rest, prev[i]) end
+    for i = 2, #prev do
+      table.insert(rest, prev[i])
+    end
     return complete_positional(rest, arglead)
   end
   if first == "ollama" and pos == 2 then
@@ -160,13 +211,19 @@ end
 -- command line wins, else the active config.
 local function kv_model_provider(cmdline)
   local explicit = (cmdline or ""):match("provider=(%S+)")
-  if explicit then return explicit end
+  if explicit then
+    return explicit
+  end
   local model = require("master-hand.config").get().model or {}
   if model.provider == "ollama" then
-    if model.endpoint and model.endpoint:match("ollama%.com") then return "ollama-cloud" end
+    if model.endpoint and model.endpoint:match("ollama%.com") then
+      return "ollama-cloud"
+    end
     return "ollama"
   end
-  if model_probes[model.provider] then return model.provider end
+  if model_probes[model.provider] then
+    return model.provider
+  end
   return nil
 end
 
@@ -182,10 +239,14 @@ function M.model_complete(arglead, cmdline, _)
         values = provider and models_complete(provider, val) or {}
       end
     end
-    if not values then return {} end
+    if not values then
+      return {}
+    end
     local out = {}
     for _, v in ipairs(values) do
-      if v:find(val, 1, true) == 1 then table.insert(out, key .. "=" .. v) end
+      if v:find(val, 1, true) == 1 then
+        table.insert(out, key .. "=" .. v)
+      end
     end
     return out
   end

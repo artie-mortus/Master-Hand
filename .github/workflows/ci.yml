@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        neovim: [stable, nightly]
+        neovim: [v0.10.4, v0.11.4, stable, nightly]
     steps:
       - uses: actions/checkout@v4
       - name: Install ripgrep
@@ -23,3 +23,9 @@ jobs:
           version: ${{ matrix.neovim }}
       - name: Run headless tests
         run: nvim --headless -u NONE +'set rtp+=.' -l tests/run.lua
+      - name: Check formatting
+        uses: JohnnyMorganz/stylua-action@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          version: 2.1.0
+          args: --check lua plugin tests

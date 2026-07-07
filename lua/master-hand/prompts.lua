@@ -1,10 +1,13 @@
 -- Prompt builders for model-backed suggestions and proposed diffs.
+local redact = require("master-hand.redact")
 local M = {}
 
 local function first_n(list, n)
   local out = {}
   for i, item in ipairs(list or {}) do
-    if i > n then break end
+    if i > n then
+      break
+    end
     out[i] = item
   end
   return out
@@ -34,38 +37,55 @@ end
 
 local function state_goal(snap, kind)
   snap = snap or {}
-  if kind == "long" then return snap.long_term_goal or snap.goal end
+  if kind == "long" then
+    return snap.long_term_goal or snap.goal
+  end
   return snap.short_term_goal or snap.goal
 end
 
 -- One call covers goal inference and suggestions; keeping them separate would
 -- send the same repo context and code excerpts to the model twice per refresh.
 function M.combined(snap, mode, local_suggestions)
-  local payload = vim.json.encode({ mode = mode or "suggest", context = snap, local_suggestions = local_suggestions or {} })
+  local payload = redact.json({ mode = mode or "suggest", context = snap, local_suggestions = local_suggestions or {} })
   return {
-    { role = "system", content = "You are Master Hand, a Neovim coding assistant. Do two things in one reply. First, infer steering intent, not a hard goal: maintain long_term_goal as the user/project direction and short_term_goal as the immediate repo-aware next objective informed by long_term_goal; if either goal's source is user, preserve it exactly and infer only the missing/non-user side. Second, review local_suggestions, then inspect the provided repo context and code excerpts, and produce refined suggestions steered by short_term_goal and long_term_goal; only deviate for safety/correctness. Return only a JSON object with keys long_term_goal, short_term_goal, confidence, and suggestions, where suggestions is an array of objects with title, reason, files, confidence, next_action, action_type. Act as an assistant: never claim to edit files or run commands directly; use proposed_edit or command only as suggestions requiring approval." },
+    {
+      role = "system",
+      content = "You are Master Hand, a Neovim coding assistant. Do two things in one reply. First, infer steering intent, not a hard goal: maintain long_term_goal as the user/project direction and short_term_goal as the immediate repo-aware next objective informed by long_term_goal; if either goal's source is user, preserve it exactly and infer only the missing/non-user side. Second, review local_suggestions, then inspect the provided repo context and code excerpts, and produce refined suggestions steered by short_term_goal and long_term_goal; only deviate for safety/correctness. Return only a JSON object with keys long_term_goal, short_term_goal, confidence, and suggestions, where suggestions is an array of objects with title, reason, files, confidence, next_action, action_type. Act as an assistant: never claim to edit files or run commands directly; use proposed_edit or command only as suggestions requiring approval.",
+    },
     { role = "user", content = payload },
   }
 end
 
 function M.ask(snap, question, selection)
   return {
-    { role = "system", content = "You are Master Hand, a read-only repo assistant inside Neovim. Answer concisely using the provided bounded repository context. When a code selection is included, focus the answer on it. Cite files by repo-relative path when relevant. Do not propose diffs or commands unless the user explicitly asks for them. Never claim you edited files or ran commands." },
-    { role = "user", content = vim.json.encode({ question = question, selection = selection, context = ask_context(snap) }) },
+    {
+      role = "system",
+      content = "You are Master Hand, a read-only repo assistant inside Neovim. Answer concisely using the provided bounded repository context. When a code selection is included, focus the answer on it. Cite files by repo-relative path when relevant. Do not propose diffs or commands unless the user explicitly asks for them. Never claim you edited files or ran commands.",
+    },
+    { role = "user", content = redact.json({ question = question, selection = selection, context = ask_context(snap) }) },
   }
 end
 
 function M.review(snap, diff_text)
   return {
-    { role = "system", content = "You are a read-only reviewer. Find bugs, risks, and missing tests in this diff. Return one finding per line in the form `file:line: severity: problem. fix.` No praise. Do not propose applying changes." },
-    { role = "user", content = vim.json.encode({ goal = { long_term = state_goal(snap, "long"), short_term = state_goal(snap, "short") }, diff = diff_text }) },
+    {
+      role = "system",
+      content = "You are a read-only reviewer. Find bugs, risks, and missing tests in this diff. Return one finding per line in the form `file:line: severity: problem. fix.` No praise. Do not propose applying changes.",
+    },
+    {
+      role = "user",
+      content = redact.json({ goal = { long_term = state_goal(snap, "long"), short_term = state_goal(snap, "short") }, diff = diff_text }),
+    },
   }
 end
 
 function M.commit_message(diff_text, staged)
   return {
-    { role = "system", content = "Write ONE conventional commit message for this diff. Subject imperative <=72 chars, optional wrapped body explaining why. Return only the message text, no fences, no commentary." },
-    { role = "user", content = vim.json.encode({ staged = staged == true, diff = diff_text }) },
+    {
+      role = "system",
+      content = "Write ONE conventional commit message for this diff. Subject imperative <=72 chars, optional wrapped body explaining why. Return only the message text, no fences, no commentary.",
+    },
+    { role = "user", content = redact.json({ staged = staged == true, diff = diff_text }) },
   }
 end
 
@@ -74,18 +94,19 @@ function M.explain(diag, snippet, meta)
   if diag then
     system = "Explain this diagnostic concisely: what it means, likely cause, how to fix. Read-only; do not claim to have edited anything."
   else
-    system = "Explain this code snippet concisely: what it does, anything surprising, and likely pitfalls. Read-only; do not claim to have edited anything."
+    system =
+      "Explain this code snippet concisely: what it does, anything surprising, and likely pitfalls. Read-only; do not claim to have edited anything."
   end
   return {
     { role = "system", content = system },
-    { role = "user", content = vim.json.encode({ diagnostic = diag, snippet = snippet, meta = meta }) },
+    { role = "user", content = redact.json({ diagnostic = diag, snippet = snippet, meta = meta }) },
   }
 end
 
 function M.diff(snap, request)
   return {
     { role = "system", content = "Return only a unified diff. Do not explain. Modify only repo-relative paths." },
-    { role = "user", content = vim.json.encode({ context = snap, request = request }) },
+    { role = "user", content = redact.json({ context = snap, request = request }) },
   }
 end
 

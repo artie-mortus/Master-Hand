@@ -303,6 +303,10 @@ edits reload. Use |:MasterHandSync| to refresh manually.
 - Commands use argv arrays, never shell strings; dangerous commands and
   shell metacharacters are blocked.
 - Model request bodies and auth headers travel over stdin, never argv.
+- Prompt payloads redact common secret/token patterns before context is sent to
+  model providers.
+- Approved interpreter commands are marked higher-risk in pending approvals;
+  the allowlist is a guardrail, not a sandbox.
 - Pending diffs live in memory, not on disk.
 - Model/provider failures degrade to local heuristic suggestions.
 

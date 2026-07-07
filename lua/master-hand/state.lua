@@ -17,6 +17,7 @@ M.data = {
   pending_actions = {},
   last_context = nil,
   last_command = nil,
+  last_model_error = nil,
   loading = false,
   loading_message = nil,
   loading_frame = 1,
@@ -51,7 +52,9 @@ end
 
 function M.suggestion(index)
   index = tonumber(index)
-  if not index then return nil end
+  if not index then
+    return nil
+  end
   return M.data.suggestions[index]
 end
 

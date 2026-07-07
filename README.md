@@ -28,6 +28,12 @@ Master Hand is not an autonomous coding agent. It is a helper layer you open whe
 | **Goal steering** | `:MHGoal` sets long-term direction; `:MHNext` pins the short-term next step, or Master Hand infers it from repo state. |
 | **Agent handoff** | Approved suggestions can go to pi, Codex, tmux, Zellij, a Neovim terminal, or a custom argv command. |
 
+## Project resources
+
+- Change history: [`CHANGELOG.md`](CHANGELOG.md)
+- Release checklist: [`.github/RELEASE_CHECKLIST.md`](.github/RELEASE_CHECKLIST.md)
+- Presentation artwork: [`.github/social-preview.png`](.github/social-preview.png)
+
 ## Install
 
 lazy.nvim:
@@ -639,8 +645,10 @@ MasterHandKeys MasterHandSelected
 - Commands use argv arrays, not shell strings.
 - `:MHTest` only queues the inferred command; it still passes the runner allowlist/blocklist and needs `:MHApprove`.
 - Model request bodies and auth headers travel over stdin, never argv — keys stay out of `ps` output and large contexts cannot hit the kernel's per-argument exec limit (E2BIG).
+- Prompt payloads redact common secret/token patterns before context is sent to a model provider.
 - Provider spawn failures surface as sidebar errors instead of breaking the async suggestion flow.
 - Shell metacharacters and dangerous commands are blocked.
+- Approved interpreter commands (`python`, `lua`, `nvim`, shells) are marked as higher risk in pending approvals; the allowlist is a guardrail, not a sandbox.
 - Pending diffs live in memory, not on disk.
 - Model/provider failures degrade to local heuristic suggestions.
 
@@ -653,6 +661,9 @@ From repo root:
 
 ```sh
 nvim --headless -u NONE +'set rtp+=.' -l tests/run.lua
+stylua --check lua plugin tests
 ```
+
+CI runs the headless suite on Neovim 0.10, 0.11, stable, and nightly. The focused test modules under `tests/test_*.lua` cover docs drift, prompt redaction, large-repo indexing budget, and async stale-callback protection.
 
 </details>
