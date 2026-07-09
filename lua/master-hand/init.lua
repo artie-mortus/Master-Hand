@@ -216,24 +216,25 @@ end
 
 local function ask_with_snapshot(snap, question, id, selection)
   local prompts = require("master-hand.prompts")
-  local ok, err = pcall(
-    providers.complete_async,
-    prompts.ask(snap, question, selection),
-    { max_tokens = config.get().model.max_tokens },
-    function(content, model_err)
-      if stop_loading(id) and ui.is_open() then
-        ui.render()
-      end
-      if content and content ~= "" then
-        local shown, show_err = pcall(ui.show_text, "Master Hand Answer", content)
-        if not shown then
-          vim.notify("Master Hand answer display failed: " .. tostring(show_err), vim.log.levels.ERROR)
-        end
-      else
-        vim.notify("Master Hand ask failed: " .. tostring(model_err or "empty response"), vim.log.levels.ERROR)
-      end
+  local messages, prompt_err = prompts.ask(snap, question, selection)
+  if not messages then
+    stop_loading(id)
+    vim.notify("Master Hand ask failed: " .. tostring(prompt_err), vim.log.levels.ERROR)
+    return
+  end
+  local ok, err = pcall(providers.complete_async, messages, { max_tokens = config.get().model.max_tokens }, function(content, model_err)
+    if stop_loading(id) and ui.is_open() then
+      ui.render()
     end
-  )
+    if content and content ~= "" then
+      local shown, show_err = pcall(ui.show_text, "Master Hand Answer", content)
+      if not shown then
+        vim.notify("Master Hand answer display failed: " .. tostring(show_err), vim.log.levels.ERROR)
+      end
+    else
+      vim.notify("Master Hand ask failed: " .. tostring(model_err or "empty response"), vim.log.levels.ERROR)
+    end
+  end)
   if not ok then
     stop_loading(id)
     vim.notify("Master Hand ask failed: " .. tostring(err), vim.log.levels.ERROR)
@@ -273,6 +274,10 @@ end
 
 local function show_model_text(title, messages, loading_message, fail_prefix, after_success)
   if model_disabled() then
+    return
+  end
+  if not messages then
+    vim.notify(fail_prefix .. " blocked by privacy settings", vim.log.levels.ERROR)
     return
   end
   local id = start_loading(loading_message)
@@ -747,13 +752,13 @@ function M.suggestion_menu(suggestion)
     vim.notify("No suggestion under cursor", vim.log.levels.WARN)
     return
   end
-  local send_label = (config.get().agent or {}).enabled and "send to agent" or "accept"
-  local actions_list = { send_label, "open file", "view details", "yank prompt", "dismiss", "postpone" }
+  local primary = (config.get().agent or {}).enabled and "send approved task to agent" or "accept"
+  local actions_list = { primary, "open file", "view details", "yank prompt", "dismiss", "postpone" }
   vim.ui.select(actions_list, { prompt = suggestion.title or "Suggestion action" }, function(action)
     if not action then
       return
     end
-    if action == send_label then
+    if action == primary then
       send_suggestion(suggestion)
     elseif action == "open file" then
       ui.open_selected_file(suggestion)

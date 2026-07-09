@@ -21,7 +21,10 @@ M.defaults = {
     ".env.*",
   },
   model = {
-    provider = "auto", -- none | auto | openai_compatible | openrouter | ollama | anthropic | codex | claude | gemini | pi | cli
+    -- Pi is the default read-only suggestion engine. When it is unavailable,
+    -- the configured fallback keeps suggestions model-backed.
+    provider = "pi", -- none | auto | openai_compatible | openrouter | ollama | anthropic | codex | claude | gemini | pi | cli
+    fallback = { provider = "ollama-cloud" }, -- set fallback.name to an Ollama Cloud model
     selection = "auto", -- auto | fixed; fixed ignores ranked model routing
     cloud_policy = "fallback", -- fallback orders local candidates before cloud before cloud ranker chooses
     ranking_model = nil, -- optional cloud model used only to pick ranked candidate; defaults to highest-ranked cloud candidate
@@ -54,6 +57,13 @@ M.defaults = {
       max_todos = 40,
       max_symbols = 80,
     },
+  },
+  -- Controls how much repository content may leave Neovim for a remote model.
+  -- `full` is the assistant default: model-backed suggestions need source and
+  -- diff context to reason about a repository. Use `metadata` or `disabled`
+  -- for repositories that must not share source with a remote provider.
+  privacy = {
+    remote_context = "full", -- full | metadata | disabled
   },
   commands = {
     allowlist = { "git", "make", "npm", "pnpm", "yarn", "cargo", "go", "pytest", "python", "lua", "nvim" }, -- user list replaces default list

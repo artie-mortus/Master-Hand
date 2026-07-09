@@ -25,7 +25,9 @@ config.setup({ storage = { enabled = false } })
 assert_eq(type(health.check), "function", "health module exports check")
 local health_ok, health_err = pcall(vim.cmd, "checkhealth master-hand")
 assert(health_ok, ":checkhealth master-hand does not error: " .. tostring(health_err))
-assert_eq(config.get().model.provider, "auto")
+assert_eq(config.get().model.provider, "pi")
+assert_eq(config.get().model.fallback.provider, "ollama-cloud", "Pi fallback defaults to Ollama Cloud")
+assert_eq(config.get().model.fallback.name, nil, "Ollama Cloud fallback requires a user-selected model")
 assert_eq(config.get().model.timeout_ms, 60000, "model timeout allows cold local models")
 assert_eq(config.get().agent.enabled, true, "agent handoff enabled by default after approval")
 assert(path.is_ignored("node_modules/x.js", config.get().ignore), "node_modules ignored")
@@ -1658,7 +1660,11 @@ assert(not has_sug(
 ), "diagnostics-hotspot ignores warnings in unchanged files")
 
 -- Combined model call: one round-trip serves goal + suggestions, cached by context.
-config.setup({ storage = { enabled = false }, model = { provider = "openai_compatible", endpoint = "http://example.invalid", name = "x" } })
+config.setup({
+  storage = { enabled = false },
+  model = { provider = "openai_compatible", endpoint = "http://example.invalid", name = "x" },
+  privacy = { remote_context = "full" },
+})
 state.data.dismissed = {}
 state.data.long_term_goal = nil
 state.data.long_term_goal_source = "inferred"
@@ -1778,6 +1784,7 @@ assert_eq(compat_snap.current_buffer, nil, "special-buftype current buffer is no
 config.setup({ storage = { enabled = false } })
 
 require("tests.test_security").run()
+require("tests.test_privacy").run()
 require("tests.test_docs").run(assert_eq)
 require("tests.test_perf").run()
 require("tests.test_async").run()

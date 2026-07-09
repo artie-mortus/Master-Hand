@@ -39,8 +39,21 @@ Master Hand is not an autonomous coding agent. It is a helper layer you open whe
 lazy.nvim:
 
 ```lua
--- minimal (passive mode, agent handoff after approval)
-{ "artie-mortus/Master-Hand", name = "master-hand", cmd = { "MH", "MasterHand", "MHSuggest", "MHPlan", "MHSend" }, opts = {} }
+-- recommended: Pi suggestions, then your configured Ollama Cloud fallback
+{
+  "artie-mortus/Master-Hand",
+  name = "master-hand",
+  cmd = { "MH", "MasterHand", "MHSuggest", "MHPlan", "MHSend" },
+  opts = {
+    model = {
+      provider = "pi",
+      fallback = {
+        provider = "ollama-cloud",
+        name = "your-ollama-cloud-model", -- required when Pi is unavailable
+      },
+    },
+  },
+}
 
 -- with explicit agent/model choices
 {
@@ -50,7 +63,12 @@ lazy.nvim:
   keys = { { "<leader>mh", "<cmd>MH<cr>", desc = "Master Hand" } },
   opts = {
     proactivity = "passive",
-    model = { provider = "auto" },  -- or "none", "ollama", ranked = { ... }; see Models
+    model = {
+      provider = "pi",
+      fallback = { provider = "ollama-cloud", name = "your-ollama-cloud-model" },
+    },
+    -- Full repo context powers suggestions; tighten this for sensitive repos.
+    privacy = { remote_context = "full" }, -- full | metadata | disabled
     -- "Agent handoff": when you accept a suggestion (`a` in the sidebar or
     -- :MHSend), Master Hand builds a prompt from that suggestion and hands it
     -- to an external coding agent. Nothing is dispatched without approval.
@@ -146,7 +164,7 @@ Sidebar keys:
 | --- | --- |
 | `<CR>` | Action menu for selected suggestion (send/open/view/yank/dismiss/postpone) |
 | `<Tab>` / `<S-Tab>` | Next / previous suggestion (wraps at the ends) |
-| `a` | Accept and send selected suggestion to external agent |
+| `a` | Send the approved task to the external agent |
 | `d` | Dismiss suggestion |
 | `p` | Postpone suggestion |
 | `K` | Preview suggestion in a floating window |
@@ -159,7 +177,7 @@ Sidebar keys:
 | `?` | Toggle expanded help |
 | `q` | Close sidebar |
 
-The suggestion under the sidebar cursor is highlighted so the target of `a`/`d`/`p`/`<CR>` is always visible. `a` sends the selected suggestion to the configured external coding agent and starts short-lived `:checktime` polling so Neovim notices saved edits. Set `agent.enabled = false` for feedback-only mode.
+The suggestion under the sidebar cursor is highlighted so the target of `a`/`d`/`p`/`<CR>` is always visible. `a` sends the approved task to the configured external coding agent and starts short-lived `:checktime` polling. Model-suggested command and edit details are included as context for that agent; Master Hand does not execute them from a suggestion. Set `agent.enabled = false` for feedback-only mode.
 
 Flow: **open → ask/goal → read suggestions → approve only useful help**.
 
@@ -235,6 +253,27 @@ vim.o.statusline = "%f %{v:lua.require'master-hand'.statusline()}"
 ```
 
 The statusline shows `MH n` for cached suggestions and appends `!n` when actions are pending approval, for example `MH 3 !1`.
+
+### Remote model privacy
+
+Master Hand sends full bounded repository context to the configured model by
+default so it can make useful change suggestions. Tighten this for sensitive
+repositories: `metadata` retains goals, paths, and diagnostic counts but
+withholds source code, diffs, search excerpts, selected text, and TODO text.
+
+```lua
+require("master-hand").setup({
+  privacy = {
+    remote_context = "full", -- assistant default: repo-aware suggestions
+    -- remote_context = "metadata", -- withhold source and diffs remotely
+    -- remote_context = "disabled", -- never call a remote model
+  },
+})
+```
+
+The sidebar displays the active remote-context mode. Secret redaction still
+runs in every mode; use `metadata` or `disabled` for repositories that cannot
+share source with a remote provider.
 
 ### Cloud-ranked local/cloud routing
 
@@ -375,7 +414,7 @@ Goal steering:
 <details>
 <summary><strong>Models</strong></summary>
 
-With `provider = "auto"`, Master Hand uses local Ollama when available, preferring coder/code/Qwen models. If no model is reachable, local heuristic suggestions still work. Use `provider = "none"` to disable model calls.
+By default, Master Hand asks headless Pi for suggestions. If Pi is unavailable or fails, it uses the Ollama Cloud model you configure in `model.fallback.name`; without one it reports a clear setup error rather than guessing a model. Pi runs with `--no-tools --no-session`; it may inspect the supplied repository context but cannot modify the working tree. Set `provider = "auto"` to prefer local Ollama instead, or `provider = "none"` to disable model calls.
 
 Each suggestion refresh makes at most **one** model call: goal inference and suggestions share a single combined prompt. The last reply is cached against the exact request context, so refreshes with an unchanged repo (same files, diff, diagnostics, goals) reuse it without another round-trip — auto-refresh in `advisory` mode no longer re-bills you for identical context. `:MHReset suggestions` clears the cache and forces a fresh call.
 
@@ -564,7 +603,8 @@ require("master-hand").setup({
   },
   ignore = { ".git/", "node_modules/", "dist/", "build/", ".env", ".env.*" },
   model = {
-    provider = "auto", -- none | auto | openai_compatible | openrouter | ollama | anthropic | pi | codex | claude | gemini | cli
+    provider = "pi", -- Pi first
+    fallback = { provider = "ollama-cloud", name = "your-ollama-cloud-model" },
     timeout_ms = 60000,
     temperature = 0.2,
     max_tokens = 1200,

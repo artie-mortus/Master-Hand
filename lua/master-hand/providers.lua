@@ -580,6 +580,13 @@ local function is_cloud_model(model)
   return provider == "openai_compatible" or provider == "openrouter" or provider == "anthropic" or auth.is_account_provider(provider)
 end
 
+-- Public privacy seam. Account-backed CLIs are treated as remote because their
+-- transport is outside this plugin; only localhost Ollama is considered local.
+function M.is_remote_model(model)
+  model = apply_provider_defaults(model or {})
+  return is_cloud_model(model)
+end
+
 local function rank_value(model)
   return tonumber(model.rank or model.tier or model.score or 0) or 0
 end
@@ -590,6 +597,7 @@ local function common_model(model)
     "ranked",
     "candidates",
     "ranking_model",
+    "fallback",
     "selection",
     "cloud_policy",
     "provider",
@@ -815,13 +823,39 @@ local function complete_routed_async(model, messages, candidates, cb)
   end)
 end
 
+-- Pi is the assistant-first default. If its login-backed CLI is not installed
+-- or cannot answer, transparently try the configured Ollama Cloud model.
+-- Other explicit providers retain their normal single-provider behavior.
+local function fallback_model(model)
+  if model.provider ~= "pi" or type(model.fallback) ~= "table" then
+    return nil
+  end
+  local fallback = apply_provider_defaults(vim.tbl_deep_extend("force", common_model(model), model.fallback, { selection = "fixed" }))
+  if fallback.provider == "ollama" and (not fallback.name or fallback.name == "") then
+    return nil, "Ollama Cloud fallback needs model.fallback.name; configure an Ollama Cloud model"
+  end
+  return fallback
+end
+
 function M.complete(messages, opts)
   local model = apply_provider_defaults(vim.tbl_deep_extend("force", config.get().model, opts or {}))
   local candidates = routed_candidates(model)
   if candidates then
     return complete_routed(model, messages, candidates)
   end
-  return complete_one(model, messages)
+  local content, err = complete_one(model, messages)
+  if content then
+    return content
+  end
+  local fallback, fallback_config_err = fallback_model(model)
+  if not fallback then
+    return nil, fallback_config_err and ("Pi failed: " .. tostring(err) .. "; " .. fallback_config_err) or err
+  end
+  local fallback_content, fallback_err = complete_one(fallback, messages)
+  if fallback_content then
+    return fallback_content
+  end
+  return nil, "Pi failed: " .. tostring(err) .. "; fallback " .. model_label(fallback) .. " failed: " .. tostring(fallback_err)
 end
 
 function M.complete_async(messages, opts, cb)
@@ -831,7 +865,24 @@ function M.complete_async(messages, opts, cb)
     complete_routed_async(model, messages, candidates, cb)
     return
   end
-  complete_one_async(model, messages, cb)
+  complete_one_async(model, messages, function(content, err)
+    if content then
+      cb(content)
+      return
+    end
+    local fallback, fallback_config_err = fallback_model(model)
+    if not fallback then
+      cb(nil, fallback_config_err and ("Pi failed: " .. tostring(err) .. "; " .. fallback_config_err) or err)
+      return
+    end
+    complete_one_async(fallback, messages, function(fallback_content, fallback_err)
+      if fallback_content then
+        cb(fallback_content)
+        return
+      end
+      cb(nil, "Pi failed: " .. tostring(err) .. "; fallback " .. model_label(fallback) .. " failed: " .. tostring(fallback_err))
+    end)
+  end)
 end
 
 return M

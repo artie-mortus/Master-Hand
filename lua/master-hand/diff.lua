@@ -49,7 +49,11 @@ end
 -- Ask provider for a patch, then validate with git before user sees approval item.
 function M.prepare(request)
   local snap = context.snapshot()
-  local content, err = providers.complete(prompts.diff(snap, request or snap.goal or "prepare proposed edit"))
+  local messages, prompt_err = prompts.diff(snap, request or snap.goal or "prepare proposed edit")
+  if not messages then
+    return nil, prompt_err
+  end
+  local content, err = providers.complete(messages)
   if not content then
     return nil, err
   end

@@ -1,9 +1,12 @@
 -- Account/custom CLI model provider helpers.
 local transport = require("master-hand.providers.transport")
+local state = require("master-hand.state")
 local M = {}
 
 M.account_cli_commands = {
-  codex = { "codex", "exec", "{prompt}" },
+  -- Suggestion generation must never modify the repository. The approved
+  -- agent-handoff path intentionally uses a separate writable Codex command.
+  codex = { "codex", "exec", "--sandbox", "read-only", "--ephemeral", "{prompt}" },
   claude = { "claude", "-p", "{prompt}" },
   gemini = { "gemini", "-p", "{prompt}" },
   pi = { "pi", "--no-tools", "--no-session", "-p", "{prompt}" },
@@ -92,7 +95,8 @@ function M.complete(model, messages)
   if not cmd then
     return nil, err
   end
-  local proc, spawn_err = transport.spawn(cmd, { text = true, stdin = stdin, timeout = model.timeout_ms })
+  local proc, spawn_err =
+    transport.spawn(cmd, { cwd = state.data.root or vim.uv.cwd(), text = true, stdin = stdin, timeout = model.timeout_ms })
   if not proc then
     return nil, spawn_err
   end
@@ -106,12 +110,16 @@ function M.complete_async(model, messages, cb)
     cb(nil, err)
     return
   end
-  local proc, spawn_err = transport.spawn(cmd, { text = true, stdin = stdin, timeout = model.timeout_ms }, function(res)
-    local content, cli_err = decode_cli_response(res, model.timeout_ms, model.provider)
-    vim.schedule(function()
-      cb(content, cli_err)
-    end)
-  end)
+  local proc, spawn_err = transport.spawn(
+    cmd,
+    { cwd = state.data.root or vim.uv.cwd(), text = true, stdin = stdin, timeout = model.timeout_ms },
+    function(res)
+      local content, cli_err = decode_cli_response(res, model.timeout_ms, model.provider)
+      vim.schedule(function()
+        cb(content, cli_err)
+      end)
+    end
+  )
   if not proc then
     vim.schedule(function()
       cb(nil, spawn_err)
