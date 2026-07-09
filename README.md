@@ -51,6 +51,8 @@ lazy.nvim:
   opts = {
     proactivity = "passive",
     model = { provider = "auto" },  -- or "none", "ollama", ranked = { ... }; see Models
+    -- Remote/API/account-backed models receive metadata only by default.
+    privacy = { remote_context = "metadata" }, -- metadata | full | disabled
     -- "Agent handoff": when you accept a suggestion (`a` in the sidebar or
     -- :MHSend), Master Hand builds a prompt from that suggestion and hands it
     -- to an external coding agent. Nothing is dispatched without approval.
@@ -146,7 +148,7 @@ Sidebar keys:
 | --- | --- |
 | `<CR>` | Action menu for selected suggestion (send/open/view/yank/dismiss/postpone) |
 | `<Tab>` / `<S-Tab>` | Next / previous suggestion (wraps at the ends) |
-| `a` | Accept and send selected suggestion to external agent |
+| `a` | Send the approved task to the external agent |
 | `d` | Dismiss suggestion |
 | `p` | Postpone suggestion |
 | `K` | Preview suggestion in a floating window |
@@ -159,7 +161,7 @@ Sidebar keys:
 | `?` | Toggle expanded help |
 | `q` | Close sidebar |
 
-The suggestion under the sidebar cursor is highlighted so the target of `a`/`d`/`p`/`<CR>` is always visible. `a` sends the selected suggestion to the configured external coding agent and starts short-lived `:checktime` polling so Neovim notices saved edits. Set `agent.enabled = false` for feedback-only mode.
+The suggestion under the sidebar cursor is highlighted so the target of `a`/`d`/`p`/`<CR>` is always visible. `a` sends the approved task to the configured external coding agent and starts short-lived `:checktime` polling. Model-suggested command and edit details are included as context for that agent; Master Hand does not execute them from a suggestion. Set `agent.enabled = false` for feedback-only mode.
 
 Flow: **open → ask/goal → read suggestions → approve only useful help**.
 
@@ -235,6 +237,26 @@ vim.o.statusline = "%f %{v:lua.require'master-hand'.statusline()}"
 ```
 
 The statusline shows `MH n` for cached suggestions and appends `!n` when actions are pending approval, for example `MH 3 !1`.
+
+### Remote model privacy
+
+Remote/API/account-backed models receive repository metadata only by default:
+goals, paths, and diagnostic counts. Source code, diffs, search excerpts,
+selected text, and TODO text are withheld. Local Ollama endpoints retain full
+context. Configure this boundary explicitly:
+
+```lua
+require("master-hand").setup({
+  privacy = {
+    remote_context = "metadata", -- safe default
+    -- remote_context = "full",  -- opt in to sharing full repository context
+    -- remote_context = "disabled", -- never call a remote model
+  },
+})
+```
+
+The sidebar displays the active remote-context mode. Secret redaction still
+runs in every mode; `full` should be used only for repositories safe to share.
 
 ### Cloud-ranked local/cloud routing
 

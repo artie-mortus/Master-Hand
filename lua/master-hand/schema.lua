@@ -2,6 +2,20 @@
 local M = {}
 local allowed = { advice = true, proposed_edit = true, command = true }
 
+local function argv(value)
+  if type(value) ~= "table" or not value[1] then
+    return nil
+  end
+  local out = {}
+  for i, part in ipairs(value) do
+    if type(part) ~= "string" or part == "" then
+      return nil
+    end
+    out[i] = part
+  end
+  return out
+end
+
 function M.suggestion(item)
   if type(item) ~= "table" then
     return nil
@@ -20,8 +34,8 @@ function M.suggestion(item)
     next_action = tostring(item.next_action or ""),
     action_type = action_type,
     requires_approval = action_type ~= "advice" or item.requires_approval == true,
-    command = item.command,
-    diff_request = item.diff_request,
+    command = argv(item.command),
+    diff_request = type(item.diff_request) == "string" and item.diff_request or nil,
   }
 end
 

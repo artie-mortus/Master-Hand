@@ -580,6 +580,13 @@ local function is_cloud_model(model)
   return provider == "openai_compatible" or provider == "openrouter" or provider == "anthropic" or auth.is_account_provider(provider)
 end
 
+-- Public privacy seam. Account-backed CLIs are treated as remote because their
+-- transport is outside this plugin; only localhost Ollama is considered local.
+function M.is_remote_model(model)
+  model = apply_provider_defaults(model or {})
+  return is_cloud_model(model)
+end
+
 local function rank_value(model)
   return tonumber(model.rank or model.tier or model.score or 0) or 0
 end

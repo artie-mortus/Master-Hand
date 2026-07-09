@@ -169,6 +169,8 @@ local function lines()
   local model = config.get().model or {}
   table.insert(out, "model: " .. (model.provider or "?") .. (model.name and model.name ~= "" and (" / " .. model.name) or ""))
   table.insert(out, "model status: " .. auth.status(model))
+  local privacy = require("master-hand.privacy")
+  table.insert(out, "remote context: " .. privacy.status())
   if state.data.last_model_error then
     table.insert(out, "model last error: " .. one_line(state.data.last_model_error))
   end

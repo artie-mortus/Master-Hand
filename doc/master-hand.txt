@@ -178,8 +178,10 @@ Every `:MasterHand*` command has a short `:MH*` alias.
 
                               *:MasterHandApproveSuggestion* *:MHSend*
 :MasterHandApproveSuggestion [n]
-                        Send approved suggestion [n] to the configured
-                        external agent.
+                        Send advisory suggestion [n] to the configured
+                        external agent. A `command` suggestion is queued for
+                        approval; a `proposed_edit` suggestion prepares and
+                        previews a diff before it can be approved.
 
                                                   *:MasterHandSync* *:MHSync*
 :MasterHandSync         Refresh buffers after external edits.
@@ -193,7 +195,7 @@ Every `:MasterHand*` command has a short `:MH*` alias.
 
 Keys inside the sidebar:
 
-  a     Accept and send selected suggestion to the external agent
+  a     Send the approved task to the external agent
   d     Dismiss suggestion
   p     Postpone suggestion
   K     Preview suggestion in a floating window
@@ -285,7 +287,9 @@ defaults in `setup()`. Ranked local/cloud routing is configured with
 9. AGENT HANDOFF                                           *master-hand-agent*
 
 Accepting a suggestion sends it to an external agent (enabled by default;
-set `agent.enabled = false` for feedback-only mode).
+set `agent.enabled = false` for feedback-only mode). Model-suggested command
+or edit details are included in the handoff prompt, but Master Hand does not
+execute them from a suggestion.
 
 Adapters: `auto`, `pi`, `codex`, `tmux`, `zellij`, `terminal`, or a custom
 argv `command` template with `$`/`{prompt}`, `{root}`, `{prompt_q}`,
@@ -305,6 +309,9 @@ edits reload. Use |:MasterHandSync| to refresh manually.
 - Model request bodies and auth headers travel over stdin, never argv.
 - Prompt payloads redact common secret/token patterns before context is sent to
   model providers.
+- Remote/API/account-backed models receive metadata only by default; source,
+  diffs, selections, and search excerpts require
+  `privacy.remote_context = "full"` to leave Neovim.
 - Approved interpreter commands are marked higher-risk in pending approvals;
   the allowlist is a guardrail, not a sandbox.
 - Pending diffs live in memory, not on disk.
@@ -325,6 +332,7 @@ Defaults live in `lua/master-hand/config.lua`. Common options: >lua
       max_search_results = 40, include_related_files = true,
       include_symbols = true, include_index = true,
     },
+    privacy = { remote_context = "metadata" }, -- metadata | full | disabled
     commands = {
       allowlist = { "git", "make", "npm", "pnpm", "yarn", "cargo", "go", "pytest", "python", "lua", "nvim" },
       blocklist = { "rm", "sudo", "git reset", "git clean" },

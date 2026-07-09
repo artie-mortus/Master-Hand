@@ -1658,7 +1658,11 @@ assert(not has_sug(
 ), "diagnostics-hotspot ignores warnings in unchanged files")
 
 -- Combined model call: one round-trip serves goal + suggestions, cached by context.
-config.setup({ storage = { enabled = false }, model = { provider = "openai_compatible", endpoint = "http://example.invalid", name = "x" } })
+config.setup({
+  storage = { enabled = false },
+  model = { provider = "openai_compatible", endpoint = "http://example.invalid", name = "x" },
+  privacy = { remote_context = "full" },
+})
 state.data.dismissed = {}
 state.data.long_term_goal = nil
 state.data.long_term_goal_source = "inferred"
@@ -1778,6 +1782,7 @@ assert_eq(compat_snap.current_buffer, nil, "special-buftype current buffer is no
 config.setup({ storage = { enabled = false } })
 
 require("tests.test_security").run()
+require("tests.test_privacy").run()
 require("tests.test_docs").run(assert_eq)
 require("tests.test_perf").run()
 require("tests.test_async").run()

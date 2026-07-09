@@ -55,6 +55,13 @@ M.defaults = {
       max_symbols = 80,
     },
   },
+  -- Controls how much repository content may leave Neovim for a remote model.
+  -- Local Ollama endpoints are not restricted. `metadata` keeps goals, paths,
+  -- and aggregate diagnostics but removes code, diffs, search excerpts, and
+  -- selected text. Set `full` only when the repository is safe to share.
+  privacy = {
+    remote_context = "metadata", -- metadata | full | disabled
+  },
   commands = {
     allowlist = { "git", "make", "npm", "pnpm", "yarn", "cargo", "go", "pytest", "python", "lua", "nvim" }, -- user list replaces default list
     blocklist = { "rm", "sudo", "git reset", "git clean" }, -- user list replaces default list

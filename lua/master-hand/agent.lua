@@ -55,6 +55,12 @@ function M.prompt(suggestion)
     "- Do not commit, push, or run destructive commands unless user explicitly asks.",
     "- Save modified files. Master Hand will refresh Neovim buffers with :checktime.",
   }
+  if type(suggestion.command) == "table" then
+    table.insert(lines, "Suggested command (review before running): " .. table.concat(suggestion.command, " "))
+  end
+  if suggestion.diff_request and suggestion.diff_request ~= "" then
+    table.insert(lines, "Suggested edit request: " .. one_line(suggestion.diff_request))
+  end
   if snap.changed_files and #snap.changed_files > 0 then
     table.insert(lines, "")
     table.insert(lines, "Changed files: " .. table.concat(snap.changed_files, ", "))

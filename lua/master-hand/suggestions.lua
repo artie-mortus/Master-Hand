@@ -482,7 +482,12 @@ function M.generate(opts)
     content = reply_cache.content
     state.data.last_model_error = nil
   else
-    content, err = providers.complete(prompts.combined(request, opts.mode or "suggest", local_suggestions))
+    local messages, prompt_err = prompts.combined(request, opts.mode or "suggest", local_suggestions)
+    if not messages then
+      state.data.last_model_error = prompt_err
+      return set_filtered(local_suggestions), prompt_err
+    end
+    content, err = providers.complete(messages)
     if content then
       reply_cache.key, reply_cache.content = key, content
       state.data.last_model_error = nil
@@ -535,7 +540,13 @@ function M.generate_async(opts, cb)
         finish(merge_reply(snap, reply_cache.content, nil, model))
         return
       end
-      providers.complete_async(prompts.combined(request, opts.mode or "suggest", local_suggestions), nil, function(content, err)
+      local messages, prompt_err = prompts.combined(request, opts.mode or "suggest", local_suggestions)
+      if not messages then
+        state.data.last_model_error = prompt_err
+        finish(local_suggestions, prompt_err)
+        return
+      end
+      providers.complete_async(messages, nil, function(content, err)
         if not current() then
           return
         end
