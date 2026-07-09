@@ -127,6 +127,37 @@ function M.is_open()
   return M.win and vim.api.nvim_win_is_valid(M.win)
 end
 
+local attach_keymaps
+
+-- A window file/answer content may open into: a real split holding a normal
+-- file buffer. Excludes the sidebar itself, floating windows (yazi.nvim's
+-- picker float, our preview), and special buffers (terminals, quickfix, help).
+local function is_normal_window(win)
+  if win == M.win or not vim.api.nvim_win_is_valid(win) then
+    return false
+  end
+  if vim.api.nvim_win_get_config(win).relative ~= "" then
+    return false
+  end
+  return vim.bo[vim.api.nvim_win_get_buf(win)].buftype == ""
+end
+
+local function goto_previous_normal_window()
+  local current = vim.api.nvim_get_current_win()
+  pcall(vim.cmd, "wincmd p")
+  local landed = vim.api.nvim_get_current_win()
+  if landed ~= current and is_normal_window(landed) then
+    return true
+  end
+  for _, win in ipairs(vim.api.nvim_list_wins()) do
+    if is_normal_window(win) then
+      vim.api.nvim_set_current_win(win)
+      return true
+    end
+  end
+  return false
+end
+
 local function lines()
   -- Render from cached context; avoid blocking git/rg/index/model work during UI close/quit/render.
   local out = { "Master Hand", string.rep("─", 32) }
@@ -272,6 +303,7 @@ function M.render()
     vim.bo[M.buf].buftype = "nofile"
     vim.bo[M.buf].bufhidden = "wipe"
     vim.bo[M.buf].filetype = "masterhand"
+    attach_keymaps(M.buf)
   end
   local out, ranges = lines()
   M.suggestion_ranges = ranges
@@ -305,11 +337,51 @@ function M.apply_width()
   end
 end
 
+-- yazi.nvim (and similar pickers) restore focus to the window that was active
+-- when they launched and :edit the chosen file there. When that window is the
+-- sidebar, move the file out to a normal window and take the sidebar back.
+local function reclaim_sidebar()
+  if not M.is_open() then
+    return
+  end
+  local foreign = vim.api.nvim_win_get_buf(M.win)
+  if M.buf and vim.api.nvim_buf_is_valid(M.buf) and foreign == M.buf then
+    return
+  end
+  local target
+  for _, win in ipairs(vim.api.nvim_list_wins()) do
+    if is_normal_window(win) then
+      target = win
+      break
+    end
+  end
+  if not target then
+    -- Sidebar was the only window; let the file keep it.
+    M.win = nil
+    return
+  end
+  vim.api.nvim_win_set_buf(target, foreign)
+  vim.api.nvim_set_current_win(target)
+  M.render()
+  vim.api.nvim_win_set_buf(M.win, M.buf)
+  M.apply_width()
+  M.update_selection()
+end
+
 local function ensure_resize_autocmd()
   if M.augroup then
     return
   end
   M.augroup = vim.api.nvim_create_augroup("MasterHandSidebar", { clear = true })
+  vim.api.nvim_create_autocmd("BufWinEnter", {
+    group = M.augroup,
+    callback = function()
+      -- Cheap cached-state check only; the reroute runs outside the event.
+      if M.is_open() and vim.api.nvim_win_get_buf(M.win) ~= M.buf then
+        vim.schedule(reclaim_sidebar)
+      end
+    end,
+  })
   vim.api.nvim_create_autocmd("VimResized", {
     group = M.augroup,
     callback = function()
@@ -385,35 +457,11 @@ function M.select_prev()
   jump_to_suggestion(#ranges)
 end
 
--- opts.focus overrides ui.focus config; default keeps the cursor in the
--- user's window so opens/refreshes never hijack typing.
-function M.open(open_opts)
-  open_opts = open_opts or {}
-  local focus = open_opts.focus
-  if focus == nil then
-    focus = (config.get().ui or {}).focus == true
-  end
-  M.render()
-  if M.is_open() then
-    M.apply_width()
-    if focus then
-      vim.api.nvim_set_current_win(M.win)
-    end
-    return
-  end
-  local prev_win = vim.api.nvim_get_current_win()
-  local opts = config.get().ui
-  vim.cmd(opts.side == "left" and "topleft vertical new" or "botright vertical new")
-  M.win = vim.api.nvim_get_current_win()
-  vim.api.nvim_win_set_buf(M.win, M.buf)
-  vim.wo[M.win].wrap = true
-  M.apply_width()
-  ensure_resize_autocmd()
-  if not focus and vim.api.nvim_win_is_valid(prev_win) then
-    vim.api.nvim_set_current_win(prev_win)
-  end
+-- Buffer-local keys attach at buffer creation so a sidebar buffer recreated
+-- after being wiped (e.g. reclaimed from a picker's :edit) keeps its keymap.
+attach_keymaps = function(buf)
   local map = function(lhs, rhs)
-    vim.keymap.set("n", lhs, rhs, { buffer = M.buf, silent = true })
+    vim.keymap.set("n", lhs, rhs, { buffer = buf, silent = true })
   end
   map("q", M.close)
   map("r", function()
@@ -453,7 +501,36 @@ function M.open(open_opts)
     end)
   end
   -- Buffer-local, dies with the wiped buffer on close; only reads cursor state.
-  vim.api.nvim_create_autocmd("CursorMoved", { buffer = M.buf, callback = M.update_selection })
+  vim.api.nvim_create_autocmd("CursorMoved", { buffer = buf, callback = M.update_selection })
+end
+
+-- opts.focus overrides ui.focus config; default keeps the cursor in the
+-- user's window so opens/refreshes never hijack typing.
+function M.open(open_opts)
+  open_opts = open_opts or {}
+  local focus = open_opts.focus
+  if focus == nil then
+    focus = (config.get().ui or {}).focus == true
+  end
+  M.render()
+  if M.is_open() then
+    M.apply_width()
+    if focus then
+      vim.api.nvim_set_current_win(M.win)
+    end
+    return
+  end
+  local prev_win = vim.api.nvim_get_current_win()
+  local opts = config.get().ui
+  vim.cmd(opts.side == "left" and "topleft vertical new" or "botright vertical new")
+  M.win = vim.api.nvim_get_current_win()
+  vim.api.nvim_win_set_buf(M.win, M.buf)
+  vim.wo[M.win].wrap = true
+  M.apply_width()
+  ensure_resize_autocmd()
+  if not focus and vim.api.nvim_win_is_valid(prev_win) then
+    vim.api.nvim_set_current_win(prev_win)
+  end
   M.update_selection()
 end
 
@@ -530,6 +607,9 @@ function M.preview_selected()
     col = 1,
     style = "minimal",
     border = "rounded",
+    -- Informational only; keep it out of wincmd-based window navigation
+    -- (zellij-nav.nvim and friends) so it never traps focus.
+    focusable = false,
   })
   if not ok then
     pcall(vim.api.nvim_buf_delete, buf, { force = true })
@@ -567,6 +647,10 @@ function M.show_text(title, text)
   if win ~= -1 then
     vim.api.nvim_set_current_win(win)
   else
+    -- Never split the sidebar or a floating window (e.g. yazi.nvim's picker).
+    if not is_normal_window(vim.api.nvim_get_current_win()) then
+      goto_previous_normal_window()
+    end
     vim.cmd("vnew")
     vim.api.nvim_win_set_buf(0, buf)
   end
@@ -591,21 +675,6 @@ local function absolute_file(file)
     return file
   end
   return (state.data.root or vim.uv.cwd()) .. "/" .. file
-end
-
-local function goto_previous_normal_window()
-  local current = vim.api.nvim_get_current_win()
-  pcall(vim.cmd, "wincmd p")
-  if vim.api.nvim_get_current_win() ~= current and vim.api.nvim_get_current_buf() ~= M.buf then
-    return true
-  end
-  for _, win in ipairs(vim.api.nvim_list_wins()) do
-    if win ~= M.win and vim.api.nvim_win_is_valid(win) then
-      vim.api.nvim_set_current_win(win)
-      return true
-    end
-  end
-  return false
 end
 
 function M.open_selected_file(s)

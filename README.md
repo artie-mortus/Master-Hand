@@ -637,6 +637,17 @@ MasterHandKeys MasterHandSelected
 </details>
 
 <details>
+<summary><strong>Works with other plugins</strong></summary>
+
+Master Hand keeps its sidebar and floats out of the way of window-management and picker plugins. No extra configuration is needed.
+
+- **yazi.nvim** (and similar pickers that `:edit` in the previously active window): if you launch the picker while focused in the Master Hand sidebar, the picked file is moved to a normal window and the sidebar takes its window back automatically. Files opened from suggestions (`o` or the `<CR>` menu) and `:MHAsk`/`:MHReview` answer windows never open inside a floating window such as yazi's picker.
+- **zellij-nav.nvim** (and other `wincmd`-based navigators, e.g. vim-tmux-navigator): the sidebar is a regular split, so `<C-h/j/k/l>` moves into and out of it, and edge navigation falls through to the multiplexer as usual. Master Hand maps only plain letters (`q`, `a`, `d`, ...) buffer-locally in the sidebar, so navigation chords keep working there. The suggestion preview float is non-focusable and never traps window navigation.
+- Terminal, quickfix, and other special buffers (for example yazi's floating terminal) are excluded from the repo context sent to models.
+
+</details>
+
+<details>
 <summary><strong>Safety model</strong></summary>
 
 - No automatic edits or command execution.

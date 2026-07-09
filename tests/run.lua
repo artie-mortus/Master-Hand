@@ -1461,6 +1461,8 @@ vim.system = original_system
 -- Visual-range ask/explain: selection capture and prompt payloads.
 local prompts = require("master-hand.prompts")
 local sel_buf = vim.api.nvim_create_buf(false, true)
+-- Simulate a real file buffer: context only captures buftype == "" buffers.
+vim.bo[sel_buf].buftype = ""
 vim.api.nvim_buf_set_lines(sel_buf, 0, -1, false, { "line one", "line two", "line three" })
 vim.api.nvim_set_current_buf(sel_buf)
 local mh_init = require("master-hand")
@@ -1702,6 +1704,77 @@ suggestions.clear_reply_cache()
 suggestions.generate({ mode = "plan" })
 assert_eq(model_calls, 3, "clearing the cache forces a fresh model call")
 providers.complete = orig_complete
+config.setup({ storage = { enabled = false } })
+
+-- Plugin compatibility: yazi.nvim restores focus to the launch window and
+-- :edit's the picked file there; zellij-nav.nvim navigates with wincmd.
+-- The sidebar must survive foreign :edit, and file/preview windows must never
+-- be floats or trap wincmd focus.
+config.setup({ proactivity = "passive", storage = { enabled = false } })
+state.data.root = vim.fn.getcwd()
+state.set_suggestions({
+  schema.suggestion({ id = "compat-one", title = "Compat suggestion", files = { "lua/master-hand/ui.lua" }, next_action = "open" }),
+})
+ui.close()
+vim.cmd("only")
+vim.cmd("enew")
+local compat_editor_win = vim.api.nvim_get_current_win()
+local compat_file = vim.fn.tempname() .. ".lua"
+vim.fn.writefile({ "return 1" }, compat_file)
+ui.open()
+vim.api.nvim_set_current_win(ui.win)
+vim.cmd("edit " .. vim.fn.fnameescape(compat_file)) -- what yazi.nvim's opener does in prev_win
+assert(
+  vim.wait(2000, function()
+    return ui.is_open() and ui.buf and vim.api.nvim_buf_is_valid(ui.buf) and vim.api.nvim_win_get_buf(ui.win) == ui.buf
+  end),
+  "sidebar reclaims its window after a foreign :edit (yazi.nvim open flow)"
+)
+assert_eq(vim.bo[vim.api.nvim_win_get_buf(ui.win)].filetype, "masterhand", "reclaimed sidebar window shows the sidebar buffer")
+local compat_cur = vim.api.nvim_get_current_win()
+assert(compat_cur ~= ui.win, "picked file window has focus after reclaim")
+assert_eq(vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(compat_cur)), compat_file, "picked file lands in a normal window")
+local reclaimed_maps = {}
+for _, m in ipairs(vim.api.nvim_buf_get_keymap(ui.buf, "n")) do
+  reclaimed_maps[m.lhs] = true
+end
+assert(reclaimed_maps["q"] and reclaimed_maps["a"], "recreated sidebar buffer keeps its buffer-local keymaps")
+
+-- o / open file must skip floating windows (yazi float, preview) as targets.
+local compat_float_buf = vim.api.nvim_create_buf(false, true)
+local compat_float_win = vim.api.nvim_open_win(compat_float_buf, true, { relative = "editor", row = 1, col = 1, width = 20, height = 5 })
+vim.api.nvim_set_current_win(ui.win) -- previous window is now the float
+ui.select_next()
+ui.open_selected_file()
+local compat_opened = vim.api.nvim_get_current_win()
+assert(compat_opened ~= compat_float_win, "suggestion file does not open inside a floating window")
+assert_eq(vim.api.nvim_win_get_config(compat_opened).relative, "", "suggestion file opens in a normal window")
+assert(vim.api.nvim_buf_get_name(0):match("lua/master%-hand/ui%.lua$"), "suggestion file opened")
+
+-- show_text from a floating window escapes to a normal window first.
+vim.api.nvim_set_current_win(compat_float_win)
+ui.show_text("Master Hand Compat Answer", "answer body")
+assert_eq(vim.api.nvim_win_get_config(vim.api.nvim_get_current_win()).relative, "", "show_text never splits a floating window")
+pcall(vim.api.nvim_win_close, compat_float_win, true)
+
+-- Preview float stays out of wincmd navigation (zellij-nav.nvim uses wincmd).
+vim.api.nvim_set_current_win(ui.win)
+ui.select_next()
+ui.preview_selected()
+assert(ui.preview_win and vim.api.nvim_win_is_valid(ui.preview_win), "compat preview opens")
+assert_eq(vim.api.nvim_win_get_config(ui.preview_win).focusable, false, "preview float is not focusable")
+ui.preview_selected()
+ui.close()
+vim.fn.delete(compat_file)
+
+-- Special-buftype buffers (yazi terminal float, quickfix) stay out of context.
+local compat_special = vim.api.nvim_create_buf(false, true)
+vim.bo[compat_special].buftype = "nofile"
+vim.api.nvim_buf_set_name(compat_special, vim.fn.getcwd() .. "/mh-fake-yazi")
+vim.api.nvim_set_current_buf(compat_special)
+local compat_snap = require("master-hand.context").snapshot({ quick = true })
+assert(not vim.tbl_contains(compat_snap.open_buffers, "mh-fake-yazi"), "special-buftype buffers stay out of open_buffers context")
+assert_eq(compat_snap.current_buffer, nil, "special-buftype current buffer is not captured")
 config.setup({ storage = { enabled = false } })
 
 require("tests.test_security").run()

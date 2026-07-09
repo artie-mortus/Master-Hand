@@ -15,7 +15,9 @@ local function open_buffers(root)
   end
   local items = {}
   for _, bufnr in ipairs(vim.api.nvim_list_bufs()) do
-    if vim.api.nvim_buf_is_loaded(bufnr) then
+    -- Only regular file buffers; plugin terminals/scratch buffers (yazi.nvim
+    -- floats, quickfix, prompts) are editor chrome, not repo context.
+    if vim.api.nvim_buf_is_loaded(bufnr) and vim.bo[bufnr].buftype == "" then
       local name = vim.api.nvim_buf_get_name(bufnr)
       if name ~= "" and (not root or name == root or name:find(path.normalize(root) .. "/", 1, true) == 1) then
         local rel = path.relative(root, name)
@@ -75,7 +77,7 @@ local function current_buffer(root, bufnr)
     return nil
   end
   bufnr = bufnr or vim.api.nvim_get_current_buf()
-  if not vim.api.nvim_buf_is_loaded(bufnr) then
+  if not vim.api.nvim_buf_is_loaded(bufnr) or vim.bo[bufnr].buftype ~= "" then
     return nil
   end
   local name = vim.api.nvim_buf_get_name(bufnr)
