@@ -47,10 +47,18 @@ Run `:checkhealth master-hand` to verify tools, auth, and storage.
 ==============================================================================
 3. SETUP                                                   *master-hand-setup*
 
-Minimal (lazy.nvim): >lua
+Recommended (lazy.nvim): >lua
   { "artie-mortus/Master-Hand", name = "master-hand",
     cmd = { "MH", "MasterHand", "MHSuggest", "MHPlan", "MHSend" },
-    opts = {} }
+    opts = {
+      model = {
+        provider = "pi",
+        fallback = {
+          provider = "ollama-cloud",
+          name = "your-ollama-cloud-model", -- required when Pi is unavailable
+        },
+      },
+    } }
 <
 Then run `:MH` to open the sidebar. Default proactivity is "passive":
 suggestions only refresh when you ask. See |master-hand-configuration|.
@@ -249,9 +257,11 @@ Providers: `none`, `auto`, `ollama` (local or cloud endpoint),
 `openai_compatible`, `openrouter`, `anthropic`, `pi`, `codex`, `claude`,
 `gemini`, or a custom `cli` argv template.
 
-With `provider = "auto"` Master Hand uses local Ollama when available,
-preferring coder/code/Qwen models, and degrades to local heuristics when no
-model is reachable.
+By default, Master Hand asks headless Pi for suggestions. If Pi is unavailable
+or fails, it uses the Ollama Cloud model configured in `model.fallback.name`;
+without one it reports a setup error rather than guessing a model. Pi runs
+with `--no-tools --no-session`; it can inspect supplied context but cannot
+modify the working tree. Set `provider = "auto"` to prefer local Ollama.
 
 Bare `:MHModel` opens an interactive picker. Ollama lists installed models;
 API providers fetch their current model list live, so new models appear
@@ -309,9 +319,9 @@ edits reload. Use |:MasterHandSync| to refresh manually.
 - Model request bodies and auth headers travel over stdin, never argv.
 - Prompt payloads redact common secret/token patterns before context is sent to
   model providers.
-- Remote/API/account-backed models receive metadata only by default; source,
-  diffs, selections, and search excerpts require
-  `privacy.remote_context = "full"` to leave Neovim.
+- Model-backed suggestions receive full bounded repository context by default.
+  Set `privacy.remote_context = "metadata"` to withhold source, diffs,
+  selections, and search excerpts from remote providers.
 - Approved interpreter commands are marked higher-risk in pending approvals;
   the allowlist is a guardrail, not a sandbox.
 - Pending diffs live in memory, not on disk.
@@ -326,13 +336,16 @@ Defaults live in `lua/master-hand/config.lua`. Common options: >lua
     suggestion_frequency_ms = 5000,
     observation = { buffers = true, edits = true, diagnostics = true, git = true },
     ignore = { ".git/", "node_modules/", "dist/", "build/", ".env", ".env.*" },
-    model = { provider = "auto", timeout_ms = 60000, temperature = 0.2, max_tokens = 1200 },
+    model = {
+      provider = "pi", fallback = { provider = "ollama-cloud", name = "your-ollama-cloud-model" },
+      timeout_ms = 60000, temperature = 0.2, max_tokens = 1200,
+    },
     context = {
       max_files = 80, max_diff_bytes = 24000, max_file_bytes = 12000,
       max_search_results = 40, include_related_files = true,
       include_symbols = true, include_index = true,
     },
-    privacy = { remote_context = "metadata" }, -- metadata | full | disabled
+    privacy = { remote_context = "full" }, -- full | metadata | disabled
     commands = {
       allowlist = { "git", "make", "npm", "pnpm", "yarn", "cargo", "go", "pytest", "python", "lua", "nvim" },
       blocklist = { "rm", "sudo", "git reset", "git clean" },

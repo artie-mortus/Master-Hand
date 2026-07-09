@@ -39,8 +39,21 @@ Master Hand is not an autonomous coding agent. It is a helper layer you open whe
 lazy.nvim:
 
 ```lua
--- minimal (passive mode, agent handoff after approval)
-{ "artie-mortus/Master-Hand", name = "master-hand", cmd = { "MH", "MasterHand", "MHSuggest", "MHPlan", "MHSend" }, opts = {} }
+-- recommended: Pi suggestions, then your configured Ollama Cloud fallback
+{
+  "artie-mortus/Master-Hand",
+  name = "master-hand",
+  cmd = { "MH", "MasterHand", "MHSuggest", "MHPlan", "MHSend" },
+  opts = {
+    model = {
+      provider = "pi",
+      fallback = {
+        provider = "ollama-cloud",
+        name = "your-ollama-cloud-model", -- required when Pi is unavailable
+      },
+    },
+  },
+}
 
 -- with explicit agent/model choices
 {
@@ -50,9 +63,12 @@ lazy.nvim:
   keys = { { "<leader>mh", "<cmd>MH<cr>", desc = "Master Hand" } },
   opts = {
     proactivity = "passive",
-    model = { provider = "auto" },  -- or "none", "ollama", ranked = { ... }; see Models
-    -- Remote/API/account-backed models receive metadata only by default.
-    privacy = { remote_context = "metadata" }, -- metadata | full | disabled
+    model = {
+      provider = "pi",
+      fallback = { provider = "ollama-cloud", name = "your-ollama-cloud-model" },
+    },
+    -- Full repo context powers suggestions; tighten this for sensitive repos.
+    privacy = { remote_context = "full" }, -- full | metadata | disabled
     -- "Agent handoff": when you accept a suggestion (`a` in the sidebar or
     -- :MHSend), Master Hand builds a prompt from that suggestion and hands it
     -- to an external coding agent. Nothing is dispatched without approval.
@@ -240,23 +256,24 @@ The statusline shows `MH n` for cached suggestions and appends `!n` when actions
 
 ### Remote model privacy
 
-Remote/API/account-backed models receive repository metadata only by default:
-goals, paths, and diagnostic counts. Source code, diffs, search excerpts,
-selected text, and TODO text are withheld. Local Ollama endpoints retain full
-context. Configure this boundary explicitly:
+Master Hand sends full bounded repository context to the configured model by
+default so it can make useful change suggestions. Tighten this for sensitive
+repositories: `metadata` retains goals, paths, and diagnostic counts but
+withholds source code, diffs, search excerpts, selected text, and TODO text.
 
 ```lua
 require("master-hand").setup({
   privacy = {
-    remote_context = "metadata", -- safe default
-    -- remote_context = "full",  -- opt in to sharing full repository context
+    remote_context = "full", -- assistant default: repo-aware suggestions
+    -- remote_context = "metadata", -- withhold source and diffs remotely
     -- remote_context = "disabled", -- never call a remote model
   },
 })
 ```
 
 The sidebar displays the active remote-context mode. Secret redaction still
-runs in every mode; `full` should be used only for repositories safe to share.
+runs in every mode; use `metadata` or `disabled` for repositories that cannot
+share source with a remote provider.
 
 ### Cloud-ranked local/cloud routing
 
@@ -397,7 +414,7 @@ Goal steering:
 <details>
 <summary><strong>Models</strong></summary>
 
-With `provider = "auto"`, Master Hand uses local Ollama when available, preferring coder/code/Qwen models. If no model is reachable, local heuristic suggestions still work. Use `provider = "none"` to disable model calls.
+By default, Master Hand asks headless Pi for suggestions. If Pi is unavailable or fails, it uses the Ollama Cloud model you configure in `model.fallback.name`; without one it reports a clear setup error rather than guessing a model. Pi runs with `--no-tools --no-session`; it may inspect the supplied repository context but cannot modify the working tree. Set `provider = "auto"` to prefer local Ollama instead, or `provider = "none"` to disable model calls.
 
 Each suggestion refresh makes at most **one** model call: goal inference and suggestions share a single combined prompt. The last reply is cached against the exact request context, so refreshes with an unchanged repo (same files, diff, diagnostics, goals) reuse it without another round-trip — auto-refresh in `advisory` mode no longer re-bills you for identical context. `:MHReset suggestions` clears the cache and forces a fresh call.
 
@@ -586,7 +603,8 @@ require("master-hand").setup({
   },
   ignore = { ".git/", "node_modules/", "dist/", "build/", ".env", ".env.*" },
   model = {
-    provider = "auto", -- none | auto | openai_compatible | openrouter | ollama | anthropic | pi | codex | claude | gemini | cli
+    provider = "pi", -- Pi first
+    fallback = { provider = "ollama-cloud", name = "your-ollama-cloud-model" },
     timeout_ms = 60000,
     temperature = 0.2,
     max_tokens = 1200,

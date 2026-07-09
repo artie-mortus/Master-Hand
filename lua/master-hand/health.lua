@@ -60,6 +60,12 @@ local function check_model()
       h().warn("model executable missing: " .. tostring(exe or "configure model.command"))
     end
     h().info("model auth: " .. auth.status(model))
+    if provider == "pi" then
+      local fallback = model.fallback or {}
+      if fallback.provider == "ollama-cloud" and (not fallback.name or fallback.name == "") then
+        h().warn("Ollama Cloud fallback has no model; set model.fallback.name before Pi fallback can run")
+      end
+    end
     return
   end
   local status = auth.status(model)

@@ -6,11 +6,11 @@ local providers = require("master-hand.providers")
 local M = {}
 
 function M.remote_mode()
-  local mode = ((config.get().privacy or {}).remote_context or "metadata"):lower()
+  local mode = ((config.get().privacy or {}).remote_context or "full"):lower()
   if mode == "full" or mode == "metadata" or mode == "disabled" then
     return mode
   end
-  return "metadata"
+  return "full"
 end
 
 function M.applies()
