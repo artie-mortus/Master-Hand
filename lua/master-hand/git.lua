@@ -43,9 +43,9 @@ end
 function M.root()
   local out = vim.system({ "git", "rev-parse", "--show-toplevel" }, { text = true, timeout = timeout_ms() }):wait()
   if out.code == 0 then
-    return vim.trim(out.stdout)
+    return vim.trim(out.stdout), true
   end
-  return vim.uv.cwd()
+  return vim.uv.cwd(), false
 end
 
 function M.root_async(cb)

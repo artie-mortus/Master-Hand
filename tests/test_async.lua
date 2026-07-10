@@ -66,6 +66,23 @@ function M.run()
     assert(s.title ~= "Stale idea", "stale provider callback does not overwrite suggestions")
   end
 
+  local mh = require("master-hand")
+  local ui = require("master-hand.ui")
+  local original_show_text = ui.show_text
+  local answer_shown = false
+  ui.show_text = function()
+    answer_shown = true
+  end
+  state.data.last_context = vim.deepcopy(snap)
+  mh.ask("Will this answer be cancelled?")
+  assert(state.data.loading, "ask cancellation test starts loading")
+  assert(mh.cancel(), "cancel stops an active ask")
+  provider_cb("late answer")
+  assert(not answer_shown, "cancelled ask callback cannot open an answer buffer")
+  assert(not state.data.loading, "cancelled ask stays stopped after late callback")
+  ui.show_text = original_show_text
+  state.data.last_context = nil
+
   context.snapshot_async = original_snapshot_async
   providers.complete_async = original_complete_async
   config.setup({ storage = { enabled = false } })

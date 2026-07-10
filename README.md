@@ -119,6 +119,7 @@ No default keymaps are installed. Use the provided `<Plug>` mappings to bind you
 ```lua
 vim.keymap.set("n", "<leader>mh", "<Plug>(MasterHandToggle)")
 vim.keymap.set("n", "<leader>ms", "<Plug>(MasterHandSuggest)")
+vim.keymap.set("n", "<leader>mc", "<Plug>(MasterHandCancel)")
 vim.keymap.set("n", "<leader>mp", "<Plug>(MasterHandPlan)")
 vim.keymap.set("n", "<leader>ma", "<Plug>(MasterHandAsk)")
 vim.keymap.set("n", "<leader>mm", "<Plug>(MasterHandPick)")
@@ -141,6 +142,7 @@ Vim help is available after install: `:help master-hand`.
 :MH                         " open sidebar; checks current buffer and starts async suggestions if empty
 :MHToggle                   " toggle sidebar
 :MHSuggest                  " refresh suggestions
+:MHCancel                   " cancel active model work and ignore its result
 :MHPlan                     " ask for plan-style suggestions
 :MHAsk How does auth work?  " ask one repo-aware question
 :'<,'>MHAsk What is this?   " ask about visually selected lines
@@ -173,11 +175,14 @@ Sidebar keys:
 | `o` | Open first referenced file |
 | `u` | Undo last dismissed suggestion |
 | `r` | Refresh suggestions |
+| `c` | Cancel the active model request |
 | `1-9` | Jump to suggestion number |
 | `?` | Toggle expanded help |
 | `q` | Close sidebar |
 
 The suggestion under the sidebar cursor is highlighted so the target of `a`/`d`/`p`/`<CR>` is always visible. `a` sends the approved task to the configured external coding agent and starts short-lived `:checktime` polling. Model-suggested command and edit details are included as context for that agent; Master Hand does not execute them from a suggestion. Set `agent.enabled = false` for feedback-only mode.
+
+The sidebar shows one compact **Next move** when setup or context needs attention—for example `:MHModel` when models are disabled, `:MHAuth` when credentials are missing, or `:MHCancel` during model activity. Cancellation stops Master Hand's loading state immediately and ignores late results; an already-running external provider process may still exit on its own.
 
 Flow: **open → ask/goal → read suggestions → approve only useful help**.
 
@@ -357,6 +362,7 @@ require("master-hand").setup({
 | `:MasterHandNext [goal]` | `:MHNext [goal]`, `:MHShort [goal]` | Set short-term next step; omit args to return to inference |
 | `:MasterHandPlan` | `:MHPlan` | Generate plan-style suggestions |
 | `:MasterHandSuggest` | `:MHSuggest` | Refresh suggestions asynchronously |
+| `:MasterHandCancel` | `:MHCancel` | Cancel active model work and ignore late results |
 | `:MasterHandModelSuggest` | `:MHModelSuggest` | Alias for `:MHSuggest` |
 | `:MasterHandStatus` | `:MHStatus` | Print cached context summary |
 | `:MasterHandModel [args]` | `:MHModel [args]` | Open interactive model picker (no args); `show` prints config; args change it directly (see Models) |
@@ -668,7 +674,7 @@ Configurable sidebar highlight groups:
 
 ```text
 MasterHandTitle MasterHandRule MasterHandSection MasterHandContext
-MasterHandModel MasterHandLoading MasterHandSuggestionIndex
+MasterHandModel MasterHandLoading MasterHandGuidance MasterHandSuggestionIndex
 MasterHandSuggestionTitle MasterHandReason MasterHandMeta
 MasterHandApproval MasterHandFiles MasterHandNext MasterHandPending
 MasterHandKeys MasterHandSelected

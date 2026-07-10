@@ -194,7 +194,39 @@ state.data.last_model_error = "boom"
 ui.render()
 layout = table.concat(vim.api.nvim_buf_get_lines(ui.buf, 0, -1, false), "\n")
 assert(layout:match("model last error: boom"), "sidebar shows last model error")
+assert(layout:match("Next move: :MHModelStatus"), "sidebar model errors include a recovery action")
 state.data.last_model_error = nil
+state.data._guidance_test_saved = {
+  context = state.data.last_context,
+  suggestions = state.data.suggestions,
+  capabilities = state.data.capabilities,
+}
+state.data.capabilities = { git = true, git_repo = true, rg = true }
+config.setup({ storage = { enabled = false }, model = { provider = "none" } })
+assert(ui.guidance():match(":MHModel"), "disabled model guidance opens model picker")
+config.setup({
+  storage = { enabled = false },
+  model = { provider = "openrouter", name = "test", api_key_env = "MASTER_HAND_GUIDANCE_MISSING" },
+})
+assert(ui.guidance():match(":MHAuth openrouter"), "missing auth guidance names the provider")
+config.setup({ storage = { enabled = false }, model = { provider = "auto" } })
+state.data.last_context = {}
+state.data.capabilities.git = false
+assert(ui.guidance():match("install Git"), "missing git guidance explains how to restore context")
+state.data.capabilities = { git = true, git_repo = false, rg = true }
+assert(ui.guidance():match("open Neovim inside a Git repository"), "non-repo guidance explains how to restore git context")
+state.data.capabilities = { git = true, git_repo = true, rg = false }
+assert(ui.guidance():match("install ripgrep"), "missing ripgrep guidance explains reduced search context")
+state.data.capabilities.rg = true
+state.data.last_context = nil
+assert(ui.guidance():match(":MHSuggest"), "missing context guidance offers refresh")
+state.data.last_context = {}
+state.set_suggestions({})
+assert(ui.guidance():match(":MHGoal"), "empty suggestions guidance offers refresh and steering")
+state.data.last_context = state.data._guidance_test_saved.context
+state.data.suggestions = state.data._guidance_test_saved.suggestions
+state.data.capabilities = state.data._guidance_test_saved.capabilities
+state.data._guidance_test_saved = nil
 assert(not layout:match("Pending approvals"), "empty pending approvals section hidden")
 assert(not layout:match("root:"), "sidebar summary drops root path")
 assert(not layout:match("buffers="), "sidebar summary drops buffer counts")
@@ -1045,8 +1077,23 @@ assert(
   state.data.last_context.repo_index and state.data.last_context.repo_index.files_seen > 0,
   ":MH async path scans project before the model call"
 )
-async_calls[1].cb('{"long_term_goal":"Async long goal","short_term_goal":"Async short goal","confidence":0.9,"suggestions":[]}')
-assert(#async_calls == 1, "goal and suggestions share a single model call")
+assert(ui.guidance():match(":MHCancel"), "loading guidance offers cancellation")
+state.data._short_goal_before_cancel = state.data.short_term_goal
+assert(require("master-hand").cancel(), ":MHCancel cancels an active suggestion request")
+assert(not state.data.loading, ":MHCancel stops loading immediately")
+async_calls[1].cb('{"long_term_goal":"Stale long goal","short_term_goal":"Stale short goal","confidence":0.9,"suggestions":[]}')
+assert_eq(state.data.short_term_goal, state.data._short_goal_before_cancel, "cancelled suggestion callback cannot update goals")
+state.data._short_goal_before_cancel = nil
+assert(not require("master-hand").cancel(), ":MHCancel reports no work after cancellation")
+require("master-hand").suggest()
+assert(
+  vim.wait(10000, function()
+    return #async_calls == 2
+  end),
+  "suggestions can restart after cancellation"
+)
+async_calls[2].cb('{"long_term_goal":"Async long goal","short_term_goal":"Async short goal","confidence":0.9,"suggestions":[]}')
+assert(#async_calls == 2, "goal and suggestions use one model call per refresh")
 assert(not state.data.loading, "loading stops after async model finishes")
 assert_eq(state.data.short_term_goal, "Async short goal", "async path refines short-term goal")
 vim.system = waitfree_system

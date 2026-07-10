@@ -78,6 +78,19 @@ local function start_loading(message)
   return id
 end
 
+function M.cancel()
+  if not state.data.loading then
+    vim.notify("Master Hand has no active request")
+    return false
+  end
+  stop_loading()
+  if ui.is_open() then
+    ui.render()
+  end
+  vim.notify("Master Hand request cancelled")
+  return true
+end
+
 run_suggest = function(mode, bufnr)
   local id = start_loading(mode == "plan" and "Loading model plan..." or "Loading model suggestions...")
   suggestions.generate_async({
@@ -130,7 +143,13 @@ end
 
 function M.setup(opts)
   config.setup(opts)
-  state.data.root = git.root()
+  local root, in_git_repo = git.root()
+  state.data.root = root
+  state.data.capabilities = {
+    git = vim.fn.executable("git") == 1,
+    git_repo = in_git_repo == true,
+    rg = vim.fn.executable("rg") == 1,
+  }
   local loaded, missing = storage.load(state.data.root)
   -- Intro only when no state file exists; a corrupt file must not re-trigger it
   -- (or get clobbered by the immediate save below).
@@ -215,6 +234,9 @@ function M.selection_from_range(range)
 end
 
 local function ask_with_snapshot(snap, question, id, selection)
+  if id ~= loading_id then
+    return
+  end
   local prompts = require("master-hand.prompts")
   local messages, prompt_err = prompts.ask(snap, question, selection)
   if not messages then
@@ -223,7 +245,10 @@ local function ask_with_snapshot(snap, question, id, selection)
     return
   end
   local ok, err = pcall(providers.complete_async, messages, { max_tokens = config.get().model.max_tokens }, function(content, model_err)
-    if stop_loading(id) and ui.is_open() then
+    if not stop_loading(id) then
+      return
+    end
+    if ui.is_open() then
       ui.render()
     end
     if content and content ~= "" then
@@ -285,7 +310,10 @@ local function show_model_text(title, messages, loading_message, fail_prefix, af
     ui.render()
   end
   local ok, err = pcall(providers.complete_async, messages, { max_tokens = config.get().model.max_tokens }, function(content, model_err)
-    if stop_loading(id) and ui.is_open() then
+    if not stop_loading(id) then
+      return
+    end
+    if ui.is_open() then
       ui.render()
     end
     if content and content ~= "" then

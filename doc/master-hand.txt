@@ -123,6 +123,11 @@ Every `:MasterHand*` command has a short `:MH*` alias.
                         `:MasterHandModelSuggest` / `:MHModelSuggest` is an
                         alias.
 
+                                          *:MasterHandCancel* *:MHCancel*
+:MasterHandCancel       Cancel active model work and ignore late results.
+                        The loading state stops immediately; an external
+                        provider process may still exit on its own.
+
                                               *:MasterHandStatus* *:MHStatus*
 :MasterHandStatus       Print cached context summary.
 
@@ -212,6 +217,7 @@ Keys inside the sidebar:
   o     Open first referenced file
   u     Undo last dismissed suggestion
   r     Refresh suggestions
+  c     Cancel the active model request
   1-9   Jump to suggestion number
   ?     Toggle expanded help
   q     Close sidebar
@@ -220,6 +226,8 @@ Statusline integration: >lua
   vim.o.statusline = "%f %{v:lua.require'master-hand'.statusline()}"
 <
 Shows `MH n` for cached suggestions and `!n` for pending approvals.
+The sidebar also shows a compact `Next move` when model setup, credentials,
+repository context, or an empty result needs user action.
 
 ==============================================================================
 6. MAPPINGS                                             *master-hand-mappings*
@@ -227,6 +235,7 @@ Shows `MH n` for cached suggestions and `!n` for pending approvals.
 No default keymaps are installed. Bind the provided <Plug> mappings: >lua
   vim.keymap.set("n", "<leader>mh", "<Plug>(MasterHandToggle)")
   vim.keymap.set("n", "<leader>ms", "<Plug>(MasterHandSuggest)")
+  vim.keymap.set("n", "<leader>mc", "<Plug>(MasterHandCancel)")
   vim.keymap.set("n", "<leader>mp", "<Plug>(MasterHandPlan)")
   vim.keymap.set("n", "<leader>ma", "<Plug>(MasterHandAsk)")
   vim.keymap.set("n", "<leader>mm", "<Plug>(MasterHandPick)")

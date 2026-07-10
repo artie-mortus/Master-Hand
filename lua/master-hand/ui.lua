@@ -25,6 +25,7 @@ local default_highlights = {
   MasterHandContext = { link = "Comment" },
   MasterHandModel = { link = "Identifier" },
   MasterHandLoading = { link = "Special" },
+  MasterHandGuidance = { link = "DiagnosticInfo" },
   MasterHandSuggestionIndex = { link = "Number" },
   MasterHandSuggestionTitle = { link = "Function" },
   MasterHandReason = { link = "Normal" },
@@ -77,6 +78,8 @@ local function apply_highlights(buf)
       line_hl(buf, lnum, "MasterHandModel")
     elseif line:match("^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]") then
       line_hl(buf, lnum, "MasterHandLoading")
+    elseif line:match("^Next move:") or line:match("^Context limited:") then
+      line_hl(buf, lnum, "MasterHandGuidance")
     elseif line:match("^%d+%.") then
       local prefix = line:match("^%d+%.") or ""
       line_hl(buf, lnum, "MasterHandSuggestionIndex", 0, #prefix)
@@ -158,13 +161,46 @@ local function goto_previous_normal_window()
   return false
 end
 
+function M.guidance()
+  local model = config.get().model or {}
+  local model_status = auth.status(model)
+  local capabilities = state.data.capabilities or {}
+  if state.data.loading then
+    return "Next move: :MHCancel to stop this request."
+  end
+  if model.provider == "none" then
+    return "Next move: :MHModel to choose a model provider."
+  end
+  if model_status:find("auth=missing", 1, true) then
+    return "Next move: :MHAuth " .. tostring(model.provider) .. " to configure credentials."
+  end
+  if state.data.last_model_error then
+    return "Next move: :MHModelStatus to retry; use :MHAuth if credentials changed."
+  end
+  if capabilities.git == false then
+    return "Context limited: install Git and restart Neovim."
+  end
+  if capabilities.git_repo == false then
+    return "Context limited: open Neovim inside a Git repository."
+  end
+  if capabilities.rg == false then
+    return "Context limited: install ripgrep and restart for related-code search."
+  end
+  if not state.data.last_context then
+    return "Next move: :MHSuggest to build repository context."
+  end
+  if #(state.data.suggestions or {}) == 0 then
+    return "Next move: :MHSuggest to retry or :MHGoal to steer suggestions."
+  end
+end
+
 local function lines()
   -- Render from cached context; avoid blocking git/rg/index/model work during UI close/quit/render.
   local out = { "Master Hand", string.rep("─", 32) }
   if state.data.last_context then
     vim.list_extend(out, context.summary_lines(state.data.last_context))
   else
-    table.insert(out, "No context yet; run :MHSuggest to refresh.")
+    table.insert(out, "No context yet.")
   end
   local model = config.get().model or {}
   table.insert(out, "model: " .. (model.provider or "?") .. (model.name and model.name ~= "" and (" / " .. model.name) or ""))
@@ -178,6 +214,10 @@ local function lines()
     local frames = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" }
     table.insert(out, "")
     table.insert(out, (frames[state.data.loading_frame] or frames[1]) .. " " .. (state.data.loading_message or "Loading..."))
+  end
+  local guidance = M.guidance()
+  if guidance then
+    table.insert(out, guidance)
   end
   table.insert(out, "")
   table.insert(out, "Steering")
@@ -238,6 +278,7 @@ local function lines()
     table.insert(out, "  o open first referenced file")
     table.insert(out, "  u undo dismiss")
     table.insert(out, "  r refresh suggestions")
+    table.insert(out, "  c cancel active request")
     table.insert(out, "  q close sidebar")
     table.insert(out, "  1-9 jump to suggestion")
     table.insert(out, "  ? toggle help")
@@ -250,9 +291,9 @@ local function lines()
     table.insert(out, "")
   end
   if (config.get().agent or {}).enabled then
-    table.insert(out, "Keys: <CR> menu  Tab/S-Tab move  a approve/send  d dismiss  p postpone  K preview  r refresh  ? help")
+    table.insert(out, "Keys: <CR> menu  Tab/S-Tab move  a approve/send  d dismiss  p postpone  K preview  r refresh  c cancel  ? help")
   else
-    table.insert(out, "Keys: <CR> menu  Tab/S-Tab move  a accept  d dismiss  p postpone  K preview  r refresh  ? help")
+    table.insert(out, "Keys: <CR> menu  Tab/S-Tab move  a accept  d dismiss  p postpone  K preview  r refresh  c cancel  ? help")
   end
   return out, ranges
 end
@@ -468,6 +509,9 @@ attach_keymaps = function(buf)
   map("q", M.close)
   map("r", function()
     require("master-hand").suggest()
+  end)
+  map("c", function()
+    require("master-hand").cancel()
   end)
   map("<CR>", function()
     require("master-hand").suggestion_menu()

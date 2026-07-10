@@ -6,6 +6,8 @@ All notable changes to Master Hand are tracked here.
 
 ### Added
 
+- `:MHCancel`, `<Plug>(MasterHandCancel)`, and sidebar `c` cancel active model work and ignore late results.
+- Actionable sidebar guidance for loading, model/auth failures, missing repository tools/context, and empty suggestions.
 - Async stale-callback protection for suggestion/model refreshes.
 - Prompt redaction for common secret and token patterns before model calls.
 - Sidebar model/auth status and last provider error visibility.

@@ -104,6 +104,13 @@ local commands = {
     opts = {},
     aliases = { "MHSuggest" },
   },
+  MasterHandCancel = {
+    fn = function()
+      mh.cancel()
+    end,
+    opts = {},
+    aliases = { "MHCancel" },
+  },
   MasterHandModelSuggest = {
     fn = function()
       mh.model_suggest()
@@ -256,6 +263,7 @@ end
 local plug_maps = {
   { "<Plug>(MasterHandToggle)", "toggle" },
   { "<Plug>(MasterHandSuggest)", "suggest" },
+  { "<Plug>(MasterHandCancel)", "cancel" },
   { "<Plug>(MasterHandPlan)", "plan" },
   { "<Plug>(MasterHandAsk)", "ask" },
   { "<Plug>(MasterHandPick)", "pick" },

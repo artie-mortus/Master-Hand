@@ -21,6 +21,7 @@ M.data = {
   loading = false,
   loading_message = nil,
   loading_frame = 1,
+  capabilities = {},
   seen_intro = false,
 }
 
