@@ -39,6 +39,51 @@ function M.run()
   local blocked, err = prompts.combined(snap, "suggest", {})
   assert(not blocked and err:find("disabled", 1, true), "disabled mode blocks remote requests")
 
+  config.setup({
+    storage = { enabled = false },
+    model = {
+      provider = "ollama",
+      name = "local",
+      selection = "auto",
+      ranked = {
+        { provider = "ollama", name = "local", is_local = true },
+        { provider = "openrouter", name = "cloud" },
+      },
+    },
+    privacy = { remote_context = "metadata" },
+  })
+  assert(privacy.applies(), "mixed local/cloud routing is remote-capable")
+  messages = assert(prompts.combined(snap, "suggest", {}))
+  assert(not messages[2].content:find("never%-send%-me"), "metadata mode filters cloud-routed prompts")
+
+  config.setup({
+    storage = { enabled = false },
+    model = {
+      provider = "ollama",
+      name = "local",
+      selection = "auto",
+      ranked = { { provider = "ollama", name = "local", is_local = true } },
+      ranking_model = { provider = "openrouter", name = "router" },
+    },
+    privacy = { remote_context = "disabled" },
+  })
+  blocked, err = prompts.combined(snap, "suggest", {})
+  assert(not blocked and err:find("disabled", 1, true), "disabled mode blocks a configured cloud ranker")
+
+  config.setup({
+    storage = { enabled = false },
+    model = {
+      provider = "ollama",
+      name = "local",
+      selection = "fixed",
+      ranked = { { provider = "openrouter", name = "unused-cloud" } },
+    },
+    privacy = { remote_context = "disabled" },
+  })
+  assert(not privacy.applies(), "fixed local selection ignores unused cloud candidates")
+  messages = assert(prompts.combined(snap, "suggest", {}))
+  assert(messages[2].content:find("never%-send%-me"), "fixed local prompts remain available in disabled remote mode")
+
   local original_spawn, captured = transport.spawn, nil
   transport.spawn = function(argv, opts)
     captured = { argv = argv, opts = opts }

@@ -580,13 +580,6 @@ local function is_cloud_model(model)
   return provider == "openai_compatible" or provider == "openrouter" or provider == "anthropic" or auth.is_account_provider(provider)
 end
 
--- Public privacy seam. Account-backed CLIs are treated as remote because their
--- transport is outside this plugin; only localhost Ollama is considered local.
-function M.is_remote_model(model)
-  model = apply_provider_defaults(model or {})
-  return is_cloud_model(model)
-end
-
 local function rank_value(model)
   return tonumber(model.rank or model.tier or model.score or 0) or 0
 end
@@ -618,6 +611,42 @@ local function common_model(model)
     out[key] = nil
   end
   return out
+end
+
+-- Public privacy seam. Account-backed CLIs are treated as remote because their
+-- transport is outside this plugin; only localhost Ollama is considered local.
+function M.is_remote_model(model)
+  model = apply_provider_defaults(model or {})
+  if is_cloud_model(model) then
+    return true
+  end
+
+  -- Automatic routing may call a cloud ranker and/or fall through to a cloud
+  -- candidate even when the top-level provider itself is local. Privacy is
+  -- applied before routing starts, so classify the whole possible route here.
+  if model.selection ~= "fixed" then
+    local ranked = model.ranked or model.candidates
+    if type(ranked) == "table" and #ranked > 0 then
+      local common = common_model(model)
+      for _, candidate in ipairs(ranked) do
+        if type(candidate) == "table" then
+          local merged = apply_provider_defaults(vim.tbl_deep_extend("force", common, candidate))
+          if is_cloud_model(merged) then
+            return true
+          end
+        end
+      end
+
+      if type(model.ranking_model) == "table" then
+        local ranker = apply_provider_defaults(vim.tbl_deep_extend("force", common, model.ranking_model))
+        if is_cloud_model(ranker) then
+          return true
+        end
+      end
+    end
+  end
+
+  return false
 end
 
 local function routed_candidates(model)
