@@ -36,10 +36,23 @@ Master Hand is not an autonomous coding agent. It is a helper layer you open whe
 
 ## Install
 
-lazy.nvim:
+lazy.nvim, zero config:
 
 ```lua
--- recommended: Pi suggestions, then your configured Ollama Cloud fallback
+{
+  "artie-mortus/Master-Hand",
+  name = "master-hand",
+  cmd = { "MH", "MasterHand", "MHSuggest", "MHPlan", "MHSend" },
+  opts = {},
+}
+```
+
+With no `model` config, the provider is auto-detected at setup: the first available of the `pi`/`codex`/`claude`/`gemini` CLIs, then the `ANTHROPIC_API_KEY`/`OPENAI_API_KEY`/`OPENROUTER_API_KEY` environment variables, then local Ollama. When nothing is found, local heuristic suggestions still work and the sidebar points at `:MHModel`. The sidebar model line shows what was detected.
+
+Explicit model choice (skips detection):
+
+```lua
+-- Pi suggestions, then your configured Ollama Cloud fallback
 {
   "artie-mortus/Master-Hand",
   name = "master-hand",
@@ -114,7 +127,7 @@ require("master-hand").setup({
 })
 ```
 
-No default keymaps are installed. Use the provided `<Plug>` mappings to bind your own keys:
+No keymaps are installed by default. Opt into the preset with `keymaps = "default"` in `setup()`/`opts` — it installs the `<leader>m*` set below and never overwrites an existing mapping on the same keys. Or bind the provided `<Plug>` mappings yourself:
 
 ```lua
 vim.keymap.set("n", "<leader>mh", "<Plug>(MasterHandToggle)")
@@ -140,6 +153,7 @@ Vim help is available after install: `:help master-hand`.
 
 ```vim
 :MH                         " open sidebar; checks current buffer and starts async suggestions if empty
+:MH <subcommand>            " every command is also a :MH subcommand: :MH ask, :MH review, :MH model ... (Tab completes)
 :MHToggle                   " toggle sidebar
 :MHSuggest                  " refresh suggestions
 :MHCancel                   " cancel active model work and ignore its result
@@ -348,9 +362,11 @@ require("master-hand").setup({
 <details>
 <summary><strong>Commands</strong></summary>
 
+Everything is reachable through one command: `:MH <subcommand>` (Tab-completable) routes to the same functions as the dedicated commands below — `:MH ask <q>`, `:MH review`, `:MH model ollama qwen3-coder:latest`, `:MH goal <text>`, `:MH send 1`, ... (`commit` = `:MHCommitMsg`, `send` = `:MHSend`, `modelstatus` = `:MHModelStatus`). The long forms remain for muscle memory and scripts.
+
 | Command | Alias | Description |
 | --- | --- | --- |
-| `:MasterHand` | `:MH` | Open sidebar; async-load suggestions if empty |
+| `:MasterHand [subcommand] [args]` | `:MH` | No args: open sidebar; async-load suggestions if empty. With args: route to the matching subcommand |
 | `:MasterHandClose` | `:MHClose` | Close sidebar |
 | `:MasterHandToggle` | `:MHToggle` | Toggle sidebar |
 | `:[range]MasterHandAsk [question]` | `:MHAsk [question]` | Ask one repo-aware question using cached or async-built context; with a visual selection or range, the answer focuses on the selected lines |
@@ -420,9 +436,15 @@ Goal steering:
 <details>
 <summary><strong>Models</strong></summary>
 
-By default, Master Hand asks headless Pi for suggestions. If Pi is unavailable or fails, it uses the Ollama Cloud model you configure in `model.fallback.name`; without one it reports a clear setup error rather than guessing a model. Pi runs with `--no-tools --no-session`; it may inspect the supplied repository context but cannot modify the working tree. Set `provider = "auto"` to prefer local Ollama instead, or `provider = "none"` to disable model calls.
+The default provider is `detect`: at setup Master Hand picks the first available of the `pi`/`codex`/`claude`/`gemini` CLIs, then the `ANTHROPIC_API_KEY`/`OPENAI_API_KEY`/`OPENROUTER_API_KEY` environment variables, then local Ollama; with nothing available it degrades to `none` (heuristics only). Any explicit provider skips detection.
 
-Each suggestion refresh makes at most **one** model call: goal inference and suggestions share a single combined prompt. The last reply is cached against the exact request context, so refreshes with an unchanged repo (same files, diff, diagnostics, goals) reuse it without another round-trip — auto-refresh in `advisory` mode no longer re-bills you for identical context. `:MHReset suggestions` clears the cache and forces a fresh call.
+When Pi is the provider and is unavailable or fails, Master Hand uses the Ollama Cloud model you configure in `model.fallback.name`; without one it reports a clear setup error rather than guessing a model. Pi runs with `--no-tools --no-session`; it may inspect the supplied repository context but cannot modify the working tree. Set `provider = "auto"` to prefer local Ollama instead, or `provider = "none"` to disable model calls.
+
+Each suggestion refresh makes at most **one** model call: goal inference and suggestions share a single combined prompt. The last reply is cached against the *meaningful* request context — mode, user-pinned goals, branch, diff, changed files, diagnostics, feedback, and on-disk code excerpts. Unsaved typing and recent-edit noise deliberately do not bust the cache; saving a file, diff changes, diagnostics changes, and new feedback do. `:MHReset suggestions` clears the cache and forces a fresh call.
+
+### Feedback memory
+
+Dismiss (`d`), postpone (`p`), and accept (`a`) reactions are remembered per project and sent with each model request, so the model stops resuggesting what you rejected and leans toward what you accepted. Dismissed suggestion ids are also filtered locally. `:MHHistory` shows the reaction log with an accept rate; `:MHReset all` clears it. While a model call runs, the sidebar spinner shows elapsed seconds (`c` cancels).
 
 ### Ranked routing
 
@@ -601,6 +623,7 @@ Defaults live in `lua/master-hand/config.lua`. Common options:
 require("master-hand").setup({
   proactivity = "passive", -- passive | advisory | proactive | high_initiative
   suggestion_frequency_ms = 5000,
+  keymaps = false, -- true or "default": install the <leader>m* preset (never overwrites existing maps)
   observation = { -- what the context snapshot may read; set false to exclude a source
     buffers = true, -- open buffer list
     edits = true, -- recent edit locations
@@ -609,8 +632,8 @@ require("master-hand").setup({
   },
   ignore = { ".git/", "node_modules/", "dist/", "build/", ".env", ".env.*" },
   model = {
-    provider = "pi", -- Pi first
-    fallback = { provider = "ollama-cloud", name = "your-ollama-cloud-model" },
+    provider = "detect", -- auto-detect at setup; set an explicit provider to skip
+    fallback = { provider = "ollama-cloud", name = "your-ollama-cloud-model" }, -- used when provider is pi
     timeout_ms = 60000,
     temperature = 0.2,
     max_tokens = 1200,

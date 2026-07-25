@@ -54,6 +54,7 @@ local function stop_loading(id)
   state.data.loading = false
   state.data.loading_message = nil
   state.data.loading_frame = 1
+  state.data.loading_started = nil
   return true
 end
 
@@ -64,6 +65,7 @@ local function start_loading(message)
   state.data.loading = true
   state.data.loading_message = message or "Loading model suggestions..."
   state.data.loading_frame = 1
+  state.data.loading_started = os.time()
   loading_timer = vim.uv.new_timer()
   loading_timer:start(
     80,
@@ -119,6 +121,34 @@ local function debounce_suggest()
   timer:start(opts.suggestion_frequency_ms, 0, vim.schedule_wrap(refresh_suggestions))
 end
 
+-- Opt-in preset; each entry is { mode, lhs, <Plug> target }. Existing user
+-- mappings on an lhs win: the preset never overwrites them.
+local default_keymaps = {
+  { "n", "<leader>mh", "<Plug>(MasterHandToggle)" },
+  { "n", "<leader>ms", "<Plug>(MasterHandSuggest)" },
+  { "n", "<leader>mc", "<Plug>(MasterHandCancel)" },
+  { "n", "<leader>mp", "<Plug>(MasterHandPlan)" },
+  { "n", "<leader>ma", "<Plug>(MasterHandAsk)" },
+  { "n", "<leader>mm", "<Plug>(MasterHandPick)" },
+  { "n", "<leader>mr", "<Plug>(MasterHandReview)" },
+  { "n", "<leader>mt", "<Plug>(MasterHandTodo)" },
+  { "x", "<leader>ma", "<Plug>(MasterHandAsk)" },
+  { "x", "<leader>me", "<Plug>(MasterHandExplain)" },
+}
+
+local function setup_keymaps()
+  local wanted = config.get().keymaps
+  if wanted ~= true and wanted ~= "default" then
+    return
+  end
+  for _, map in ipairs(default_keymaps) do
+    local mode, lhs, rhs = map[1], map[2], map[3]
+    if vim.fn.maparg(lhs, mode) == "" then
+      vim.keymap.set(mode, lhs, rhs, { silent = true })
+    end
+  end
+end
+
 -- Editor events only refresh suggestions; they never edit files or run commands.
 local function setup_autocmds()
   local group = vim.api.nvim_create_augroup("MasterHand", { clear = true })
@@ -163,6 +193,7 @@ function M.setup(opts)
     end)
   end
   setup_autocmds()
+  setup_keymaps()
 end
 
 function M.open()
@@ -642,25 +673,42 @@ local function feedback_label(id)
 end
 
 function M.history()
+  local log = state.data.feedback_log or {}
   local feedback = state.data.feedback or {}
   local edits = state.data.recent_edits or {}
-  if next(feedback) == nil and #edits == 0 then
+  if #log == 0 and next(feedback) == nil and #edits == 0 then
     vim.notify("no history yet")
     return
   end
 
   local lines = { "Feedback" }
   local counts = { accepted = 0, dismissed = 0, postponed = 0 }
-  local ids = vim.tbl_keys(feedback)
-  table.sort(ids)
-  for _, id in ipairs(ids) do
-    local action = feedback[id]
-    if counts[action] ~= nil then
-      counts[action] = counts[action] + 1
+  if #log > 0 then
+    for _, entry in ipairs(log) do
+      if counts[entry.action] ~= nil then
+        counts[entry.action] = counts[entry.action] + 1
+      end
+      local when = entry.time and os.date("%m-%d %H:%M", entry.time) or "??"
+      table.insert(lines, string.format("%s  %s  %s", when, entry.action, entry.title or entry.id))
     end
-    table.insert(lines, string.format("%s  %s", action, feedback_label(id)))
+  else
+    -- Legacy state files carry only the id->action map, without titles/order.
+    local ids = vim.tbl_keys(feedback)
+    table.sort(ids)
+    for _, id in ipairs(ids) do
+      local action = feedback[id]
+      if counts[action] ~= nil then
+        counts[action] = counts[action] + 1
+      end
+      table.insert(lines, string.format("%s  %s", action, feedback_label(id)))
+    end
   end
-  table.insert(lines, string.format("summary: accepted=%d dismissed=%d postponed=%d", counts.accepted, counts.dismissed, counts.postponed))
+  local total = counts.accepted + counts.dismissed + counts.postponed
+  local rate = total > 0 and string.format(" | accept rate %d%%", math.floor(counts.accepted / total * 100 + 0.5)) or ""
+  table.insert(
+    lines,
+    string.format("summary: accepted=%d dismissed=%d postponed=%d%s", counts.accepted, counts.dismissed, counts.postponed, rate)
+  )
   table.insert(lines, "")
   table.insert(lines, "Recent edits")
   for _, edit in ipairs(edits) do
@@ -702,6 +750,7 @@ function M.reset(what)
   end
   if what == "all" then
     state.data.feedback = {}
+    state.data.feedback_log = {}
   end
   save_state()
   if ui.is_open() then
@@ -711,7 +760,7 @@ function M.reset(what)
 end
 
 local function send_suggestion(suggestion)
-  state.feedback(suggestion.id, "accepted")
+  state.feedback(suggestion.id, "accepted", suggestion.title)
   save_state()
   local res, err = agent.dispatch(suggestion)
   if not res then
@@ -741,7 +790,7 @@ local function apply_feedback(suggestion, action)
     vim.notify("No suggestion under cursor", vim.log.levels.WARN)
     return false
   end
-  state.feedback(suggestion.id, action)
+  state.feedback(suggestion.id, action, suggestion.title)
   save_state()
   if action == "dismissed" then
     for i, s in ipairs(state.data.suggestions) do
@@ -767,6 +816,7 @@ function M.undo_dismiss()
   table.insert(state.data.suggestions, index, last.suggestion)
   state.data.feedback[last.suggestion.id] = nil
   state.data.dismissed[last.suggestion.id] = nil
+  state.drop_feedback_entry(last.suggestion.id, "dismissed")
   state.data.last_dismissed = nil
   save_state()
   ui.render()

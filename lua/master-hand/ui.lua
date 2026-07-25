@@ -203,7 +203,13 @@ local function lines()
     table.insert(out, "No context yet.")
   end
   local model = config.get().model or {}
-  table.insert(out, "model: " .. (model.provider or "?") .. (model.name and model.name ~= "" and (" / " .. model.name) or ""))
+  table.insert(
+    out,
+    "model: "
+      .. (model.provider or "?")
+      .. (model.name and model.name ~= "" and (" / " .. model.name) or "")
+      .. (model.detected and (" (detected: " .. model.detected .. ")") or "")
+  )
   table.insert(out, "model status: " .. auth.status(model))
   local privacy = require("master-hand.privacy")
   table.insert(out, "remote context: " .. privacy.status())
@@ -212,8 +218,15 @@ local function lines()
   end
   if state.data.loading then
     local frames = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" }
+    local elapsed = state.data.loading_started and (os.time() - state.data.loading_started) or 0
     table.insert(out, "")
-    table.insert(out, (frames[state.data.loading_frame] or frames[1]) .. " " .. (state.data.loading_message or "Loading..."))
+    table.insert(
+      out,
+      (frames[state.data.loading_frame] or frames[1])
+        .. " "
+        .. (state.data.loading_message or "Loading...")
+        .. (elapsed >= 1 and string.format(" (%ds)", elapsed) or "")
+    )
   end
   local guidance = M.guidance()
   if guidance then

@@ -277,54 +277,60 @@ local function heuristic(snap)
 end
 M.local_suggestions = heuristic
 
-local function add_candidate(candidates, seen, file)
+local function add_candidate(candidates, seen, file, origin)
   if not file or file == "" or seen[file] or path.is_ignored(file, config.get().ignore) then
     return
   end
   seen[file] = true
-  table.insert(candidates, file)
+  table.insert(candidates, { file = file, origin = origin })
 end
 
+-- Each excerpt carries its first-wins origin so the cache key can tell stable
+-- sources (buffer/changed/open/entrypoint) apart from goal-driven related hits.
 local function code_context(snap)
   local opts = config.get().context
   local candidates, seen = {}, {}
-  add_candidate(candidates, seen, snap.current_buffer and snap.current_buffer.file)
+  add_candidate(candidates, seen, snap.current_buffer and snap.current_buffer.file, "buffer")
   for _, file in ipairs(snap.changed_files or {}) do
-    add_candidate(candidates, seen, file)
+    add_candidate(candidates, seen, file, "changed")
   end
   for _, file in ipairs(snap.open_buffers or {}) do
-    add_candidate(candidates, seen, file)
+    add_candidate(candidates, seen, file, "open")
   end
   for _, hit in ipairs(snap.related or {}) do
-    add_candidate(candidates, seen, hit.file)
+    add_candidate(candidates, seen, hit.file, "related")
   end
   for _, file in ipairs((snap.repo_index or {}).entrypoints or {}) do
-    add_candidate(candidates, seen, file)
+    add_candidate(candidates, seen, file, "entrypoint")
   end
 
   local out, emitted = {}, {}
   local current = snap.current_buffer
   if current and current.file and current.text and current.text ~= "" and not path.is_ignored(current.file, config.get().ignore) then
-    table.insert(
-      out,
-      { file = current.file, text = current.text, modified = current.modified, truncated = current.truncated, source = "buffer" }
-    )
+    table.insert(out, {
+      file = current.file,
+      text = current.text,
+      modified = current.modified,
+      truncated = current.truncated,
+      source = "buffer",
+      origin = "buffer",
+    })
     emitted[current.file] = true
   end
-  for _, file in ipairs(candidates) do
+  for _, candidate in ipairs(candidates) do
     if #out >= (opts.max_model_code_files or 8) then
       break
     end
-    if not emitted[file] then
-      local full = (snap.root or "") .. "/" .. file
+    if not emitted[candidate.file] then
+      local full = (snap.root or "") .. "/" .. candidate.file
       local stat = vim.uv.fs_stat(full)
       if stat and stat.type == "file" and stat.size <= (opts.max_model_file_bytes or 12000) then
         local ok, lines = pcall(vim.fn.readfile, full, "", 500)
         if ok then
-          table.insert(out, { file = file, text = table.concat(lines, "\n") })
+          table.insert(out, { file = candidate.file, text = table.concat(lines, "\n"), origin = candidate.origin })
         end
       end
-      emitted[file] = true
+      emitted[candidate.file] = true
     end
   end
   return out
@@ -375,25 +381,44 @@ local function build_request(snap)
   if request.current_buffer then
     request.current_buffer.text = nil
   end
+  -- Recent accept/dismiss/postpone reactions steer the model away from
+  -- resuggesting what the user already rejected.
+  request.feedback = state.recent_feedback(15)
   return request
 end
 
--- The key must ignore fields the model call itself changes, or the cache
--- would self-invalidate after every reply: model-inferred goals feed back
--- into the next snapshot, and recent_edits timestamps move without the edit
--- content changing.
+-- The key covers only inputs that mark a meaningful context change: mode,
+-- user-pinned goals, branch, diff, changed files, diagnostics, feedback, and
+-- the on-disk code excerpts. Everything else is excluded on purpose:
+-- model-inferred goals would self-invalidate the cache after every reply,
+-- recent-edit timestamps move without content changing, and hashing live
+-- buffer text would bust the cache on every keystroke. Unsaved typing still
+-- surfaces through diagnostics changes and the next save/diff change.
 local function cache_key(request, mode)
-  local key = vim.deepcopy(request)
-  if key.long_term_goal_source ~= "user" then
-    key.long_term_goal, key.long_term_goal_source = nil, nil
+  local code = {}
+  for _, entry in ipairs(request.code or {}) do
+    if entry.origin == "related" then --luacheck: ignore
+      -- Skip: the related set is derived from the inferred goal, which tracks
+      -- the latest edited line; keying on it would bust the cache per keystroke.
+    elseif entry.source == "buffer" then
+      table.insert(code, { file = entry.file, live = true })
+    else
+      table.insert(code, { file = entry.file, hash = vim.fn.sha256(entry.text or "") })
+    end
   end
-  if key.short_term_goal_source ~= "user" then
-    key.short_term_goal, key.short_term_goal_source, key.goal, key.goal_source = nil, nil, nil, nil
-  end
-  for _, edit in ipairs(key.recent_edits or {}) do
-    edit.time = nil
-  end
-  return (mode or "suggest") .. "\n" .. vim.json.encode(key)
+  local key = {
+    mode = mode or "suggest",
+    root = request.root,
+    branch = request.branch,
+    long_term_goal = request.long_term_goal_source == "user" and request.long_term_goal or nil,
+    short_term_goal = request.short_term_goal_source == "user" and request.short_term_goal or nil,
+    diff = request.diff,
+    changed_files = request.changed_files,
+    diagnostics = request.diagnostics,
+    feedback = request.feedback,
+    code = code,
+  }
+  return vim.json.encode(key)
 end
 
 function M.clear_reply_cache()

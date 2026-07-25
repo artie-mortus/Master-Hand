@@ -11,6 +11,10 @@ M.defaults = {
     diagnostics = true,
     git = true,
   },
+  -- false: no keymaps (bind the <Plug> mappings yourself). true or "default":
+  -- install the <leader>m* preset from the README; existing user mappings on
+  -- those keys are never overwritten.
+  keymaps = false,
   -- List-valued options are replaced by setup() values, not merged index-wise.
   ignore = {
     ".git/",
@@ -21,9 +25,10 @@ M.defaults = {
     ".env.*",
   },
   model = {
-    -- Pi is the default read-only suggestion engine. When it is unavailable,
-    -- the configured fallback keeps suggestions model-backed.
-    provider = "pi", -- none | auto | openai_compatible | openrouter | ollama | anthropic | codex | claude | gemini | pi | cli
+    -- "detect" resolves at setup: first available of pi/codex/claude/gemini
+    -- CLIs, then ANTHROPIC/OPENAI/OPENROUTER key envs, then local Ollama,
+    -- else "none" (heuristics only). Set an explicit provider to skip it.
+    provider = "detect", -- detect | none | auto | openai_compatible | openrouter | ollama | anthropic | codex | claude | gemini | pi | cli
     fallback = { provider = "ollama-cloud" }, -- set fallback.name to an Ollama Cloud model
     selection = "auto", -- auto | fixed; fixed ignores ranked model routing
     cloud_policy = "fallback", -- fallback orders local candidates before cloud before cloud ranker chooses
@@ -132,6 +137,15 @@ end
 
 function M.setup(opts)
   M.options = merge(M.defaults, opts)
+  local model = M.options.model or {}
+  if model.provider == "detect" then
+    -- Cheap PATH/env checks only; keeps zero-config installs working without
+    -- forcing everyone to pick a provider before first use.
+    local detected = require("master-hand.detect").detect()
+    model.provider = detected.provider
+    model.name = model.name or detected.name
+    model.detected = detected.detected
+  end
   return M.options
 end
 
@@ -148,6 +162,10 @@ function M.set_model(opts)
     else
       options.model[k] = v
     end
+  end
+  if (opts or {}).provider then
+    -- Explicit provider choice supersedes the setup-time auto-detection label.
+    options.model.detected = nil
   end
   return options.model
 end

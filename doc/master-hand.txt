@@ -47,10 +47,22 @@ Run `:checkhealth master-hand` to verify tools, auth, and storage.
 ==============================================================================
 3. SETUP                                                   *master-hand-setup*
 
-Recommended (lazy.nvim): >lua
+Zero-config (lazy.nvim): >lua
+  { "artie-mortus/Master-Hand", name = "master-hand",
+    cmd = { "MH", "MasterHand", "MHSuggest", "MHPlan", "MHSend" },
+    opts = {} }
+<
+With no `model` config, the provider is auto-detected at setup: the first
+available of the `pi`/`codex`/`claude`/`gemini` CLIs, then the
+`ANTHROPIC_API_KEY`/`OPENAI_API_KEY`/`OPENROUTER_API_KEY` environment
+variables, then local Ollama. When nothing is found, local heuristic
+suggestions still work and the sidebar points at |:MasterHandModel|.
+
+Explicit provider (skips detection): >lua
   { "artie-mortus/Master-Hand", name = "master-hand",
     cmd = { "MH", "MasterHand", "MHSuggest", "MHPlan", "MHSend" },
     opts = {
+      keymaps = "default", -- optional <leader>m* preset, see mappings
       model = {
         provider = "pi",
         fallback = {
@@ -69,9 +81,19 @@ suggestions only refresh when you ask. See |master-hand-configuration|.
 Every `:MasterHand*` command has a short `:MH*` alias.
 
                                                           *:MasterHand* *:MH*
-:MasterHand             Open sidebar; async-load suggestions if empty.
-                        Current buffer contents are checked first.
-                        Repeat while open to jump into the sidebar.
+:MasterHand [subcommand] [args]
+                        With no arguments: open sidebar; async-load
+                        suggestions if empty. Current buffer contents are
+                        checked first. Repeat while open to jump into the
+                        sidebar.
+                        With a subcommand, `:MH` routes to the matching long
+                        command: `:MH ask <q>`, `:MH review`, `:MH model
+                        ollama <name>`, `:MH goal <text>`, `:MH reset`, and
+                        so on. `:MH <Tab>` completes subcommand names;
+                        `model`, `auth`, and `reset` complete their own
+                        arguments. `commit` maps to |:MasterHandCommitMsg|,
+                        `send` to |:MasterHandApproveSuggestion|,
+                        `modelstatus` to |:MasterHandModelStatus|.
 
                                                 *:MasterHandClose* *:MHClose*
 :MasterHandClose        Close sidebar.
@@ -232,7 +254,11 @@ repository context, or an empty result needs user action.
 ==============================================================================
 6. MAPPINGS                                             *master-hand-mappings*
 
-No default keymaps are installed. Bind the provided <Plug> mappings: >lua
+No keymaps are installed by default. Opt into the preset below with >lua
+  require("master-hand").setup({ keymaps = "default" })
+<
+The preset never overwrites an existing mapping on the same keys. Or bind
+the provided <Plug> mappings yourself: >lua
   vim.keymap.set("n", "<leader>mh", "<Plug>(MasterHandToggle)")
   vim.keymap.set("n", "<leader>ms", "<Plug>(MasterHandSuggest)")
   vim.keymap.set("n", "<leader>mc", "<Plug>(MasterHandCancel)")
@@ -266,11 +292,28 @@ Providers: `none`, `auto`, `ollama` (local or cloud endpoint),
 `openai_compatible`, `openrouter`, `anthropic`, `pi`, `codex`, `claude`,
 `gemini`, or a custom `cli` argv template.
 
-By default, Master Hand asks headless Pi for suggestions. If Pi is unavailable
-or fails, it uses the Ollama Cloud model configured in `model.fallback.name`;
-without one it reports a setup error rather than guessing a model. Pi runs
-with `--no-tools --no-session`; it can inspect supplied context but cannot
-modify the working tree. Set `provider = "auto"` to prefer local Ollama.
+The default provider is `detect`: at setup Master Hand picks the first
+available of the `pi`/`codex`/`claude`/`gemini` CLIs, then the
+`ANTHROPIC_API_KEY`/`OPENAI_API_KEY`/`OPENROUTER_API_KEY` environment
+variables, then local Ollama; with nothing available it degrades to `none`
+(heuristics only). The sidebar model line shows what was detected. Setting
+any explicit provider skips detection.
+
+When Pi is the provider and is unavailable or fails, the Ollama Cloud model
+configured in `model.fallback.name` is used; without one a setup error is
+reported rather than guessing a model. Pi runs with `--no-tools
+--no-session`; it can inspect supplied context but cannot modify the working
+tree. Set `provider = "auto"` to prefer local Ollama.
+
+Suggestion replies are cached against the meaningful request context: mode,
+user-pinned goals, branch, diff, changed files, diagnostics, feedback, and
+on-disk code excerpts. Unsaved typing and recent-edit noise do not bust the
+cache; saving, diff changes, diagnostics changes, and new feedback do.
+
+Recent accept/dismiss/postpone reactions (see the sidebar `d`/`p`/`a` keys)
+are remembered per project and sent with each model request so dismissed
+suggestions are not repeated. |:MasterHandHistory| shows the log and accept
+rate; `:MHReset all` clears it.
 
 Bare `:MHModel` opens an interactive picker. Ollama lists installed models;
 API providers fetch their current model list live, so new models appear

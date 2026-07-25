@@ -19,12 +19,162 @@ local function reset_complete()
   return { "goals", "suggestions", "all" }
 end
 
+-- :MH <subcommand> consolidates the command surface. Every subcommand routes
+-- to the same function as its dedicated :MH*/:MasterHand* command; the long
+-- forms stay for muscle memory and scripts.
+local mh_subcommands = {
+  open = function()
+    mh.open()
+  end,
+  close = function()
+    mh.close()
+  end,
+  toggle = function()
+    mh.toggle()
+  end,
+  ask = function(rest, opts)
+    mh.ask(table.concat(rest, " "), opts.range > 0 and { opts.line1, opts.line2 } or nil)
+  end,
+  explain = function(_, opts)
+    mh.explain(opts.range > 0 and { opts.line1, opts.line2 } or nil)
+  end,
+  review = function()
+    mh.review()
+  end,
+  commit = function()
+    mh.commit_msg()
+  end,
+  plan = function()
+    mh.plan()
+  end,
+  suggest = function()
+    mh.suggest()
+  end,
+  cancel = function()
+    mh.cancel()
+  end,
+  pick = function()
+    mh.pick()
+  end,
+  status = function()
+    mh.status()
+  end,
+  goal = function(rest)
+    mh.set_goal(table.concat(rest, " "))
+  end,
+  next = function(rest)
+    mh.set_next(table.concat(rest, " "))
+  end,
+  model = function(rest)
+    mh.model(rest)
+  end,
+  auth = function(rest)
+    mh.auth(rest)
+  end,
+  modelstatus = function()
+    mh.model_status()
+  end,
+  context = function()
+    mh.context()
+  end,
+  index = function()
+    mh.index()
+  end,
+  diff = function(rest)
+    mh.prepare_diff(table.concat(rest, " "))
+  end,
+  approve = function(rest)
+    mh.approve(rest[1])
+  end,
+  reject = function(rest)
+    mh.reject(rest[1])
+  end,
+  run = function(rest)
+    mh.run_command(rest)
+  end,
+  pending = function()
+    mh.pending()
+  end,
+  send = function(rest)
+    mh.approve_suggestion(rest[1])
+  end,
+  sync = function()
+    mh.sync()
+  end,
+  search = function(rest)
+    mh.search(table.concat(rest, " "))
+  end,
+  todo = function()
+    mh.todo()
+  end,
+  changed = function()
+    mh.changed()
+  end,
+  test = function()
+    mh.test()
+  end,
+  history = function()
+    mh.history()
+  end,
+  reset = function(rest)
+    mh.reset(rest[1])
+  end,
+}
+
+local mh_subcommand_names = vim.tbl_keys(mh_subcommands)
+table.sort(mh_subcommand_names)
+
+local function mh_dispatch(opts)
+  local sub = opts.fargs[1]
+  if not sub then
+    mh.open()
+    return
+  end
+  local handler = mh_subcommands[sub]
+  if not handler then
+    vim.notify("Master Hand: unknown subcommand '" .. sub .. "'; :MH <Tab> lists them", vim.log.levels.WARN)
+    return
+  end
+  local rest = {}
+  for i = 2, #opts.fargs do
+    table.insert(rest, opts.fargs[i])
+  end
+  handler(rest, opts)
+end
+
+local function mh_dispatch_complete(arglead, cmdline, _)
+  local parts = vim.split(cmdline or "", "%s+", { trimempty = true })
+  -- parts[1] is the command word (possibly with a range prefix attached).
+  local completing_sub = #parts <= 1 or (#parts == 2 and arglead ~= "")
+  if completing_sub then
+    local out = {}
+    for _, name in ipairs(mh_subcommand_names) do
+      if name:find(arglead, 1, true) == 1 then
+        table.insert(out, name)
+      end
+    end
+    return out
+  end
+  local sub = parts[2]
+  local tail = (cmdline or ""):gsub("^%s*%S+%s+%S+%s*", "")
+  if sub == "model" then
+    return model_complete(arglead, "MHModel " .. tail, 0)
+  end
+  if sub == "auth" then
+    return auth_complete(arglead)
+  end
+  if sub == "reset" then
+    return vim.tbl_filter(function(name)
+      return name:find(arglead, 1, true) == 1
+    end, reset_complete())
+  end
+  return {}
+end
+
 local commands = {
   MasterHand = {
-    fn = function()
-      mh.open()
-    end,
-    opts = {},
+    fn = mh_dispatch,
+    opts = { nargs = "*", range = true, complete = mh_dispatch_complete },
     aliases = { "MH" },
   },
   MasterHandClose = {
@@ -269,6 +419,7 @@ local plug_maps = {
   { "<Plug>(MasterHandPick)", "pick" },
   { "<Plug>(MasterHandReview)", "review" },
   { "<Plug>(MasterHandTodo)", "todo" },
+  { "<Plug>(MasterHandExplain)", "explain" },
 }
 
 for _, map in ipairs(plug_maps) do

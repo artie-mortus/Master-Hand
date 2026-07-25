@@ -12,6 +12,7 @@ M.data = {
   recent_edits = {},
   suggestions = {},
   feedback = {},
+  feedback_log = {},
   dismissed = {},
   last_dismissed = nil,
   pending_actions = {},
@@ -21,6 +22,7 @@ M.data = {
   loading = false,
   loading_message = nil,
   loading_frame = 1,
+  loading_started = nil,
   capabilities = {},
   seen_intro = false,
 }
@@ -59,11 +61,38 @@ function M.suggestion(index)
   return M.data.suggestions[index]
 end
 
-function M.feedback(id, action)
+function M.feedback(id, action, title)
   M.data.feedback[id] = action
   if action == "dismissed" then
     M.data.dismissed[id] = true
   end
+  -- Newest first; the log keeps titles so feedback survives suggestion-list
+  -- refreshes and can steer future model calls.
+  table.insert(M.data.feedback_log, 1, { id = id, title = title or id, action = action, time = os.time() })
+  while #M.data.feedback_log > 30 do
+    table.remove(M.data.feedback_log)
+  end
+end
+
+function M.drop_feedback_entry(id, action)
+  for i, entry in ipairs(M.data.feedback_log) do
+    if entry.id == id and entry.action == action then
+      table.remove(M.data.feedback_log, i)
+      return
+    end
+  end
+end
+
+-- Bounded, title-only view of recent feedback for model prompts.
+function M.recent_feedback(n)
+  local out = {}
+  for i, entry in ipairs(M.data.feedback_log) do
+    if i > (n or 15) then
+      break
+    end
+    table.insert(out, { title = entry.title, action = entry.action })
+  end
+  return out
 end
 
 function M.restore(data)
@@ -75,6 +104,7 @@ function M.restore(data)
   M.data.short_term_goal = data.short_term_goal or M.data.short_term_goal
   M.data.short_term_goal_source = data.short_term_goal_source or M.data.short_term_goal_source
   M.data.feedback = data.feedback or M.data.feedback
+  M.data.feedback_log = data.feedback_log or M.data.feedback_log
   M.data.dismissed = data.dismissed or M.data.dismissed
   M.data.seen_intro = data.seen_intro or M.data.seen_intro
 end
@@ -88,6 +118,7 @@ function M.persistable()
     short_term_goal = M.data.short_term_goal,
     short_term_goal_source = M.data.short_term_goal_source,
     feedback = M.data.feedback,
+    feedback_log = M.data.feedback_log,
     dismissed = M.data.dismissed,
     seen_intro = M.data.seen_intro,
   }

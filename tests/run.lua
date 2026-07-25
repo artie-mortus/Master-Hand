@@ -25,10 +25,42 @@ config.setup({ storage = { enabled = false } })
 assert_eq(type(health.check), "function", "health module exports check")
 local health_ok, health_err = pcall(vim.cmd, "checkhealth master-hand")
 assert(health_ok, ":checkhealth master-hand does not error: " .. tostring(health_err))
-assert_eq(config.get().model.provider, "pi")
-assert_eq(config.get().model.fallback.provider, "ollama-cloud", "Pi fallback defaults to Ollama Cloud")
-assert_eq(config.get().model.fallback.name, nil, "Ollama Cloud fallback requires a user-selected model")
-assert_eq(config.get().model.timeout_ms, 60000, "model timeout allows cold local models")
+-- Zero-config provider detection: deterministic via seams, real env restored after.
+do
+  local detect = require("master-hand.detect")
+  assert_eq(config.defaults.model.provider, "detect", "zero-config default resolves a provider at setup")
+  local orig_is_executable, orig_getenv = detect.is_executable, detect.getenv
+  detect.is_executable = function(bin)
+    return bin == "pi"
+  end
+  detect.getenv = function()
+    return nil
+  end
+  config.setup({ storage = { enabled = false } })
+  assert_eq(config.get().model.provider, "pi", "pi CLI detected first")
+  assert(config.get().model.detected:match("pi"), "detection labels its source")
+  detect.is_executable = function()
+    return false
+  end
+  detect.getenv = function(name)
+    return name == "ANTHROPIC_API_KEY" and "sk-test" or nil
+  end
+  config.setup({ storage = { enabled = false } })
+  assert_eq(config.get().model.provider, "anthropic", "env key detected when no CLI present")
+  assert_eq(config.get().model.name, "claude-sonnet-4-5", "env detection fills a default model name")
+  detect.getenv = function()
+    return nil
+  end
+  config.setup({ storage = { enabled = false } })
+  assert_eq(config.get().model.provider, "none", "nothing detected degrades to heuristics-only")
+  config.setup({ storage = { enabled = false }, model = { provider = "pi" } })
+  assert_eq(config.get().model.detected, nil, "explicit provider skips detection")
+  assert_eq(config.get().model.fallback.provider, "ollama-cloud", "Pi fallback defaults to Ollama Cloud")
+  assert_eq(config.get().model.fallback.name, nil, "Ollama Cloud fallback requires a user-selected model")
+  assert_eq(config.get().model.timeout_ms, 60000, "model timeout allows cold local models")
+  detect.is_executable, detect.getenv = orig_is_executable, orig_getenv
+end
+config.setup({ storage = { enabled = false } })
 assert_eq(config.get().agent.enabled, true, "agent handoff enabled by default after approval")
 assert(path.is_ignored("node_modules/x.js", config.get().ignore), "node_modules ignored")
 assert(path.is_ignored(".env.local", config.get().ignore), ".env.* ignored")
@@ -1410,6 +1442,10 @@ assert(nothing_restore, "second undo reports nothing to restore")
 assert_eq(#state.data.suggestions, 2, "second undo leaves suggestions unchanged")
 
 state.data.feedback = { ["hist-one"] = "accepted", ["undo-one"] = "dismissed" }
+state.data.feedback_log = {
+  { id = "hist-one", title = "History title", action = "accepted", time = 3600 },
+  { id = "undo-one", title = "Undo me", action = "dismissed", time = 3600 },
+}
 state.data.recent_edits = { { file = "lua/master-hand/init.lua", line = "local x = 1", time = 3600 } }
 state.set_suggestions({ schema.suggestion({ id = "hist-one", title = "History title" }) })
 local history_title, history_text
@@ -1421,7 +1457,9 @@ mh.history()
 assert_eq(history_title, "Master Hand History", ":MHHistory show_text title")
 assert(history_text:match("History title"), ":MHHistory resolves visible suggestion title")
 assert(history_text:match("accepted=1") and history_text:match("dismissed=1"), ":MHHistory summarizes feedback counts")
+assert(history_text:match("accept rate 50%%"), ":MHHistory reports acceptance rate")
 state.data.feedback = {}
+state.data.feedback_log = {}
 state.data.recent_edits = {}
 local empty_history = false
 vim.notify = function(msg)
@@ -1756,6 +1794,19 @@ assert_eq(model_calls, 2, "different mode busts the reply cache")
 suggestions.clear_reply_cache()
 suggestions.generate({ mode = "plan" })
 assert_eq(model_calls, 3, "clearing the cache forces a fresh model call")
+
+-- Loosened cache key: editor noise must not bust the cache, feedback must.
+table.insert(state.data.recent_edits, 1, { file = "cache-noise.lua", line = "local noise = 1", time = os.time() })
+suggestions.generate({ mode = "plan" })
+assert_eq(model_calls, 3, "recent-edit noise does not bust the reply cache")
+table.remove(state.data.recent_edits, 1)
+state.feedback("cache-bust", "dismissed", "Cache bust idea")
+suggestions.generate({ mode = "plan" })
+assert_eq(model_calls, 4, "new feedback busts the reply cache")
+
+state.data.feedback = {}
+state.data.feedback_log = {}
+state.data.dismissed = {}
 providers.complete = orig_complete
 config.setup({ storage = { enabled = false } })
 
@@ -1835,5 +1886,6 @@ require("tests.test_privacy").run()
 require("tests.test_docs").run(assert_eq)
 require("tests.test_perf").run()
 require("tests.test_async").run()
+require("tests.test_usability").run(assert_eq)
 
 print("master-hand tests ok")
